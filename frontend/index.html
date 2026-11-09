@@ -6,6 +6,13 @@
   <link rel="icon" type="image/png" href="/favicon.png" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Smart Public Complaint - Stronger Communities | Better Governance</title>
+  <script>
+    try {
+      const t = localStorage.getItem('smartgov_theme');
+      if (t === 'dark') document.documentElement.classList.add('dark');
+      else document.documentElement.classList.remove('dark');
+    } catch (_) {}
+  </script>
 </head>
 
 <body>

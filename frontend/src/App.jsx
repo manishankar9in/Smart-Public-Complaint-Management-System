@@ -24,7 +24,7 @@ import VerifyWorkerEmail from './pages/VerifyWorkerEmail';
 import VerifyCitizenEmail from './pages/VerifyCitizenEmail';
 
 const AppRoutes = () => {
-  const { user, loading } = useAuth();
+  const { loading } = useAuth();
 
   if (loading) {
     return (

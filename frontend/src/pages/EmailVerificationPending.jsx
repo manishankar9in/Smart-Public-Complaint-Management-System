@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 import { MailCheck, RefreshCw, ArrowLeft, CheckCircle, ExternalLink, ShieldCheck } from "lucide-react";
 import { toast } from "react-toastify";
@@ -7,7 +7,6 @@ import { api } from "../utils/api";
 
 export default function EmailVerificationPending() {
   const location = useLocation();
-  const navigate = useNavigate();
   const searchParams = new URLSearchParams(location.search);
 
   const email = searchParams.get("email") || location.state?.email || "your registered email";

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useCallback } from "react";
 import { MapPin } from "lucide-react";
 
 export default function GoogleMap({ center, markers = [], zoom = 13, height = "300px" }) {
@@ -7,6 +7,29 @@ export default function GoogleMap({ center, markers = [], zoom = 13, height = "3
   const markersRef = useRef([]);
 
   const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
+
+  const initializeMap = useCallback(() => {
+    if (!mapRef.current || !window.google?.maps?.Map || mapInstanceRef.current) return;
+
+    const mapOptions = {
+      center: center || { lat: 17.6868, lng: 83.2185 }, // Default to Anantapur
+      zoom,
+      mapTypeId: "roadmap",
+      styles: [
+        {
+          featureType: "poi",
+          elementType: "labels",
+          stylers: [{ visibility: "off" }],
+        },
+      ],
+    };
+
+    try {
+      mapInstanceRef.current = new window.google.maps.Map(mapRef.current, mapOptions);
+    } catch (err) {
+      console.warn("Could not construct Google Map instance:", err);
+    }
+  }, [center, zoom]);
 
   useEffect(() => {
     if (!GOOGLE_MAPS_API_KEY || !mapRef.current) return;
@@ -34,7 +57,7 @@ export default function GoogleMap({ center, markers = [], zoom = 13, height = "3
     script.async = true;
     script.onload = tryInit;
     document.head.appendChild(script);
-  }, [GOOGLE_MAPS_API_KEY]);
+  }, [GOOGLE_MAPS_API_KEY, initializeMap]);
 
   useEffect(() => {
     if (mapInstanceRef.current && window.google?.maps?.Marker) {
@@ -72,29 +95,6 @@ export default function GoogleMap({ center, markers = [], zoom = 13, height = "3
       });
     }
   }, [markers]);
-
-  const initializeMap = () => {
-    if (!mapRef.current || !window.google?.maps?.Map || mapInstanceRef.current) return;
-
-    const mapOptions = {
-      center: center || { lat: 17.6868, lng: 83.2185 }, // Default to Anantapur
-      zoom,
-      mapTypeId: "roadmap",
-      styles: [
-        {
-          featureType: "poi",
-          elementType: "labels",
-          stylers: [{ visibility: "off" }],
-        },
-      ],
-    };
-
-    try {
-      mapInstanceRef.current = new window.google.maps.Map(mapRef.current, mapOptions);
-    } catch (err) {
-      console.warn("Could not construct Google Map instance:", err);
-    }
-  };
 
   if (!GOOGLE_MAPS_API_KEY) {
     return (

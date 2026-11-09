@@ -61,6 +61,18 @@ class Database:
     def email_verify_tokens(self):
         return self.db["email_verify_tokens"]
 
+    @property
+    def departments(self):
+        return self.db["departments"]
+
+    @property
+    def locations(self):
+        return self.db["locations"]
+
+    @property
+    def website_issues(self):
+        return self.db["website_issues"]
+
     def __getattr__(self, name: str):
         """Allow accessing any MongoDB collection dynamically via db.<collection_name>"""
         return self.db[name]

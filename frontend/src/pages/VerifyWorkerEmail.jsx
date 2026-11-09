@@ -1,12 +1,11 @@
-import { useState, useEffect, useRef } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useState, useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 import { CheckCircle2, XCircle, Loader2, ArrowRight, ShieldCheck, Wrench } from "lucide-react";
 import { api, formatApiError } from "../utils/api";
 
 export default function VerifyWorkerEmail() {
   const location = useLocation();
-  const navigate = useNavigate();
   const searchParams = new URLSearchParams(location.search);
   const token = searchParams.get("token");
 

@@ -1,4 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel
+from typing import Optional
 from database.db import get_database
 from database.mongo_json import mongo_to_jsonable
 from models.complaint import WorkerSolveUpdate
@@ -164,3 +166,126 @@ async def mark_in_progress(
             logger.warning(f"[EMAIL] Failed to send work started email: {email_err}")
 
     return {"message": "Complaint marked as in progress"}
+
+
+@router.get("/assigned")
+async def get_worker_assigned_tasks(worker_uid: str = Depends(get_worker_uid_from_token)):
+    """List complaints assigned to worker awaiting start."""
+    db = await get_database()
+    cursor = db.complaints.find({
+        "worker_uid": worker_uid,
+        "status": {"$in": ["ASSIGNED_TO_WORKER", "REOPENED"]}
+    }).sort("created_at", -1)
+    tasks = await cursor.to_list(length=100)
+    return [mongo_to_jsonable(t) for t in tasks]
+
+
+@router.get("/in-progress")
+async def get_worker_inprogress_tasks(worker_uid: str = Depends(get_worker_uid_from_token)):
+    """List complaints currently in progress by worker."""
+    db = await get_database()
+    cursor = db.complaints.find({
+        "worker_uid": worker_uid,
+        "status": "IN_PROGRESS"
+    }).sort("created_at", -1)
+    tasks = await cursor.to_list(length=100)
+    return [mongo_to_jsonable(t) for t in tasks]
+
+
+@router.get("/completed")
+async def get_worker_completed_tasks(worker_uid: str = Depends(get_worker_uid_from_token)):
+    """List complaints completed by worker (pending audit or resolved)."""
+    db = await get_database()
+    cursor = db.complaints.find({
+        "worker_uid": worker_uid,
+        "status": {"$in": ["WORKER_COMPLETED", "RESOLVED"]}
+    }).sort("completed_at", -1)
+    tasks = await cursor.to_list(length=100)
+    return [mongo_to_jsonable(t) for t in tasks]
+
+
+@router.get("/profile")
+async def get_worker_profile(worker_uid: str = Depends(get_worker_uid_from_token)):
+    """Get profile of current authenticated worker."""
+    db = await get_database()
+    worker = await db.workers.find_one({"_id": ObjectId(worker_uid)}) if ObjectId.is_valid(worker_uid) else None
+    if not worker:
+        worker = await db.workers.find_one({"worker_uid": worker_uid})
+    if not worker:
+        raise HTTPException(status_code=404, detail="Worker profile not found.")
+    return mongo_to_jsonable(worker)
+
+
+class WorkerProfileUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    state: Optional[str] = None
+    district: Optional[str] = None
+    city: Optional[str] = None
+    village: Optional[str] = None
+    ward: Optional[str] = None
+    street: Optional[str] = None
+    address: Optional[str] = None
+    service_area: Optional[str] = None
+    department: Optional[str] = None
+    custom_department: Optional[str] = None
+    available: Optional[bool] = None
+
+
+@router.put("/profile")
+async def update_worker_profile(
+    body: WorkerProfileUpdate,
+    worker_uid: str = Depends(get_worker_uid_from_token)
+):
+    """Update profile information of current authenticated worker."""
+    db = await get_database()
+    raw = body.dict(exclude_unset=True)
+    updates = {}
+    for k, v in raw.items():
+        if v is None:
+            continue
+        if isinstance(v, str):
+            updates[k] = v.strip()
+        else:
+            updates[k] = v
+
+    if not updates:
+        return {"message": "No changes submitted"}
+    updates["updated_at"] = datetime.utcnow()
+    query = {"_id": ObjectId(worker_uid)} if ObjectId.is_valid(worker_uid) else {"worker_uid": worker_uid}
+    await db.workers.update_one(query, {"$set": updates})
+    updated = await db.workers.find_one(query)
+    return mongo_to_jsonable(updated)
+
+
+class WorkerSettingsUpdate(BaseModel):
+    theme: Optional[str] = None
+    email_notifications: Optional[bool] = None
+
+
+@router.put("/settings")
+async def update_worker_settings(
+    body: WorkerSettingsUpdate,
+    worker_uid: str = Depends(get_worker_uid_from_token)
+):
+    """Update theme and notification settings for authenticated worker."""
+    db = await get_database()
+    raw = body.dict(exclude_unset=True)
+    if not raw:
+        return {"message": "No settings provided"}
+    
+    set_ops = {}
+    if "theme" in raw and raw["theme"]:
+        if raw["theme"] not in ["light", "dark"]:
+            raise HTTPException(status_code=400, detail="Theme must be 'light' or 'dark'")
+        set_ops["settings.theme"] = raw["theme"]
+    if "email_notifications" in raw and raw["email_notifications"] is not None:
+        set_ops["settings.email_notifications"] = bool(raw["email_notifications"])
+    
+    if set_ops:
+        set_ops["updated_at"] = datetime.utcnow()
+        query = {"_id": ObjectId(worker_uid)} if ObjectId.is_valid(worker_uid) else {"worker_uid": worker_uid}
+        await db.workers.update_one(query, {"$set": set_ops})
+    
+    return {"status": "success", "settings": raw}
+

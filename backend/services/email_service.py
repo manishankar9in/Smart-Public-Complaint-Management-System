@@ -157,7 +157,7 @@ def _send_via_brevo_api(
             return {"success": True, "message": "Email sent successfully via Brevo API", "message_id": msg_id}
     except urllib.error.HTTPError as http_err:
         raw = http_err.read().decode()
-        logger.error(f"[EMAIL ERROR] Brevo API error ({http_err.code}): {raw}")
+        logger.error(f"[EMAIL ERROR] Brevo API returned HTTP {http_err.code}: {raw}")
         return {"success": False, "message": f"Brevo API error: {http_err.code}", "error": raw}
     except Exception as exc:
         logger.error(f"[EMAIL ERROR] Brevo API connection failed: {exc}")
@@ -197,9 +197,9 @@ def send_email(
             "error": "NOT_CONFIGURED",
         }
 
-    # 1. Try Brevo REST API v3 if API key is provided
+    # 1. Primary delivery method: Brevo REST API v3 when API key is provided
     if settings.effective_brevo_api_key:
-        logger.info(f"[EMAIL] Attempting delivery via Brevo REST API to {to_email}")
+        logger.info(f"[EMAIL] Attempting delivery via Brevo REST API to {to_email}...")
         api_res = _send_via_brevo_api(
             to_email=to_email,
             subject=subject,
@@ -214,9 +214,19 @@ def send_email(
                 status="sent",
                 complaint_id=complaint_id,
             )
-            return api_res
+        else:
+            _record_email_log(
+                to_email=to_email,
+                subject=subject,
+                event=event,
+                status="failed",
+                complaint_id=complaint_id,
+                error=api_res.get("error") or api_res.get("message"),
+            )
+        # Strict rule: NO SMTP FALLBACK when effective_brevo_api_key is configured
+        return api_res
 
-    # 2. Try SMTP transport
+    # 2. Fallback: SMTP transport (only when Brevo API key is NOT configured)
     host = settings.SMTP_HOST
     port = settings.SMTP_PORT
     user = settings.effective_smtp_user

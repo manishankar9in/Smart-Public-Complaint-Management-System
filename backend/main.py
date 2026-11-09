@@ -88,7 +88,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
+        response.headers["Permissions-Policy"] = "geolocation=(self), camera=(self)"
         
         # Content Security Policy (basic)
         response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.vercel.app https://*.googleapis.com;"
@@ -153,7 +153,7 @@ app.add_middleware(RateLimitMiddleware)
 # Add security headers middleware
 app.add_middleware(SecurityHeadersMiddleware)
 
-from routes import complaints, auth, feedback, admin, workers, worker_auth, notifications, analytics, email
+from routes import complaints, auth, feedback, admin, workers, worker_auth, notifications, analytics, email, locations, departments, website_issues
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(worker_auth.router, prefix="/api/worker-auth", tags=["worker-auth"])
@@ -164,6 +164,9 @@ app.include_router(feedback.router, prefix="/api/feedback", tags=["feedback"])
 app.include_router(notifications.router, prefix="/api/notifications", tags=["notifications"])
 app.include_router(analytics.router, prefix="/api/analytics", tags=["analytics"])
 app.include_router(email.router, prefix="/api/email", tags=["email"])
+app.include_router(locations.router, prefix="/api/locations", tags=["locations"])
+app.include_router(departments.router, prefix="/api/departments", tags=["departments"])
+app.include_router(website_issues.router, prefix="/api/website-issues", tags=["website-issues"])
 
 
 @app.get("/api/health")

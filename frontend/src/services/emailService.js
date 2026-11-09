@@ -54,7 +54,7 @@ export const sendNotification = async (type, params) => {
  * @param {string} email 
  * @param {string} [resetLink] 
  */
-export const sendWorkerResetEmail = async (email, resetLink = "") => {
+export const sendWorkerResetEmail = async (email, _resetLink = "") => {
   try {
     const res = await api.post("/worker-auth/forgot-password", { email });
     return res.data;

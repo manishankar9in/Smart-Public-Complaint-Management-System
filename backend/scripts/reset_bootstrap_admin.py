@@ -1,9 +1,11 @@
-import os
+from pathlib import Path
 import asyncio
 import sys
+import os
 
-os.chdir(r'd:\YELLUMGUDLA MANI SHANKAR\Smart Public Complaint Priority and Response System\backend')
-sys.path.insert(0, '.')
+backend_dir = Path(__file__).resolve().parent.parent
+os.chdir(backend_dir)
+sys.path.insert(0, str(backend_dir))
 
 import dotenv
 

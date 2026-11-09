@@ -501,8 +501,8 @@ if (user?.authSource === "worker" || user?.authSource === "admin") {
     localStorage.setItem("smartgov_target_role", role);
     localStorage.setItem(ROLE_STORAGE_KEY, role);
 
+    let result = null;
     try {
-      let result;
       try {
         result = await signInWithPopup(auth, provider);
       } catch (popupErr) {
@@ -631,6 +631,35 @@ if (user?.authSource === "worker" || user?.authSource === "admin") {
     }
   };
 
+  const applyTheme = (themeName) => {
+    const t = themeName === "dark" ? "dark" : "light";
+    localStorage.setItem("smartgov_theme", t);
+    if (t === "dark") {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+  };
+
+  useEffect(() => {
+    if (user?.settings?.theme) {
+      applyTheme(user.settings.theme);
+    } else {
+      const saved = localStorage.getItem("smartgov_theme") || "light";
+      applyTheme(saved);
+    }
+  }, [user]);
+
+  const updateUser = (updatedFields) => {
+    setUser((prev) => {
+      const next = prev ? { ...prev, ...updatedFields } : updatedFields;
+      if (updatedFields?.settings?.theme) {
+        applyTheme(updatedFields.settings.theme);
+      }
+      return next;
+    });
+  };
+
   const value = {
     user,
     role,
@@ -644,6 +673,8 @@ if (user?.authSource === "worker" || user?.authSource === "admin") {
     register,
     logout,
     resetPassword,
+    updateUser,
+    applyTheme,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

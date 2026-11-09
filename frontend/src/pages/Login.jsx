@@ -178,7 +178,6 @@ const Login = () => {
   };
 
   const PortalIcon = config.icon;
-  const tabIndex = VALID_ROLES.indexOf(targetRole);
 
   return (
     <div

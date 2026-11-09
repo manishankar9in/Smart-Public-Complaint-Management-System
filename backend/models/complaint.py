@@ -5,6 +5,10 @@ from datetime import datetime
 class ComplaintCreate(BaseModel):
     firebase_uid: str
     category: str
+    title: Optional[str] = None
+    complaint_type: Optional[str] = None
+    complaint_sub_type: Optional[str] = None
+    custom_complaint_type: Optional[str] = None
     custom_department: Optional[str] = None
     description: str
     proof_image_url: str
@@ -13,10 +17,14 @@ class ComplaintCreate(BaseModel):
     address: str
     state: Optional[str] = "Andhra Pradesh"
     city: Optional[str] = "Anantapur"
+    district: Optional[str] = None
+    locality: Optional[str] = None
+    town: Optional[str] = None
     street: Optional[str] = None
     village: Optional[str] = None
     ward: Optional[str] = None
     pincode: Optional[str] = None
+    additional_info: Optional[str] = None
 
 class ComplaintResponse(ComplaintCreate):
     id: str = Field(..., alias="_id")

@@ -2,7 +2,14 @@ import re
 from services.category_mapping import resolve_operational_department
 
 
-def calculate_priority_score(category: str, description: str, history_data: dict = None, custom_department: str = None) -> dict:
+def calculate_priority_score(
+    category: str,
+    description: str,
+    history_data: dict = None,
+    custom_department: str = None,
+    complaint_type: str = None,
+    title: str = None,
+) -> dict:
     """
     AI Priority Scoring Engine
     Priority = (Severity * 0.4) + (Urgency * 0.3) + (Impact * 0.2) + (DelayRisk * 0.1)
@@ -15,7 +22,9 @@ def calculate_priority_score(category: str, description: str, history_data: dict
     """
     desc_lower = (description or "").lower()
     custom_lower = (custom_department or "").lower()
-    full_text = f"{category or ''} {custom_lower} {desc_lower}".lower()
+    type_lower = (complaint_type or "").lower()
+    title_lower = (title or "").lower()
+    full_text = f"{title_lower} {category or ''} {type_lower} {custom_lower} {desc_lower}".lower()
 
     # Resolve operational department details
     op_info = resolve_operational_department(category, custom_department, description)

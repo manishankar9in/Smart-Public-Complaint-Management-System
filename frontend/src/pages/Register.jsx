@@ -213,7 +213,7 @@ const Register = () => {
           }
         }
 
-        const res = await api.post("/worker-auth/register", {
+        await api.post("/worker-auth/register", {
           email: formData.email.trim(),
           password: formData.password,
           name,

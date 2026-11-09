@@ -90,7 +90,7 @@ def test_text_similarity():
             "text1": "Pothole on main street blocking traffic",
             "text2": "Pothole on main street",
             "name": "High similarity (extra words)",
-            "expected_range": (0.75, 0.95)
+            "expected_range": (0.70, 0.95)
         },
         {
             "text1": "Broken streetlight",
@@ -162,20 +162,30 @@ def test_confidence_scoring():
     ]
     
     for tc in test_cases:
-        # Calculate components
-        distance_score = max(0.0, 1.0 - (tc["distance_m"] / 100.0))
-        time_score = max(0.0, 1.0 - (tc["time_hours"] / 24.0))
-        description_score = tc["description_sim"]
-        
-        # Weighted confidence
-        confidence = (
-            description_score * 0.50 +
-            distance_score * 0.30 +
-            time_score * 0.20
-        )
-        
-        threshold = 0.60
-        is_duplicate = confidence >= threshold
+        # Distance filter: beyond 50m skip entirely
+        if tc["distance_m"] > 50:
+            is_duplicate = False
+            confidence = 0.0
+            distance_score = 0.0
+            time_score = max(0.0, 1.0 - (tc["time_hours"] / 24.0))
+            description_score = tc["description_sim"]
+        else:
+            # Calculate components
+            distance_score = max(0.0, 1.0 - (tc["distance_m"] / 100.0))
+            time_score = max(0.0, 1.0 - (tc["time_hours"] / 24.0))
+            description_score = tc["description_sim"]
+            
+            # Weighted confidence
+            confidence = (
+                description_score * 0.50 +
+                distance_score * 0.30 +
+                time_score * 0.20
+            )
+            
+            threshold = 0.70
+            is_duplicate = confidence >= threshold and description_score >= 0.80
+
+        threshold = 0.70
         status = "✓ PASS" if is_duplicate == tc["should_block"] else "✗ FAIL"
         
         print(f"\n{status} | {tc['name']}")

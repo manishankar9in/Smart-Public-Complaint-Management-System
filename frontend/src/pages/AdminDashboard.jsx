@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo, useRef } from "react";
-import { Link } from "react-router-dom";
+import { useState, useEffect, useMemo } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import { api } from "../utils/api";
 import { fetchAdminComplaints } from "../services/complaintService";
 import { 
@@ -18,73 +19,185 @@ import {
   MapPin,
   X,
   RefreshCcw,
-  Trash2,
-  MoreVertical,
   Users,
   UserCheck,
   MessageSquare,
   Star,
   Loader2,
+  Building2,
+  HelpCircle,
+  FileText,
+  Globe,
+  Sliders,
+  Check,
+  Calendar,
+  AlertTriangle,
+  ChevronRight,
+  User,
+  Save,
+  Sun,
+  Moon
 } from "lucide-react";
 import { Card, StatsCard, Badge } from "../components/UI";
 import PriorityBadge from "../components/PriorityBadge";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "react-toastify";
-import { dutyMatchesCategory, workerMatchesComplaint, ADMIN_PROCESSING_STATUSES, isAdminProcessingComplaint } from "../data/categoryMapping";
+import { ADMIN_PROCESSING_STATUSES, isAdminProcessingComplaint } from "../data/categoryMapping";
 import { sendNotification } from "../services/emailService";
 import { INDIAN_STATES_WITH_DISTRICTS, getDistrictsForState, getAllStates } from "../data/indianStatesDistricts";
-// Removed react-leaflet map usage per UI update (maps replaced with links/lists)
+import { DEPARTMENTS_CATALOG } from "../data/departmentsCatalog";
 
 const AdminDashboard = () => {
+  const { user, updateUser, applyTheme } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeSection = searchParams.get("tab") || "overview";
+  const setActiveSection = (tab) => setSearchParams({ tab });
   const [complaints, setComplaints] = useState([]);
   const [workers, setWorkers] = useState([]);
+  const [usersList, setUsersList] = useState([]);
+  const [websiteIssues, setWebsiteIssues] = useState([]);
+  const [feedbackList, setFeedbackList] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Admin Profile & Theme State
+  const [adminProfileForm, setAdminProfileForm] = useState({ name: "", phone: "" });
+  const [adminProfileSaving, setAdminProfileSaving] = useState(false);
+  const [activeTheme, setActiveTheme] = useState(() => localStorage.getItem("smartgov_theme") || user?.settings?.theme || "light");
+
+  useEffect(() => {
+    if (user) {
+      setAdminProfileForm({
+        name: user.name || "",
+        phone: user.phone || "",
+      });
+      if (user.settings?.theme) {
+        setActiveTheme(user.settings.theme);
+      }
+    }
+  }, [user]);
+
+  const handleSaveAdminProfile = async (e) => {
+    e?.preventDefault?.();
+    setAdminProfileSaving(true);
+    try {
+      const res = await api.put("/auth/admin-profile", adminProfileForm);
+      if (res.data) {
+        updateUser(res.data);
+      }
+      toast.success("Administrator profile updated.");
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Failed to update admin profile.");
+    } finally {
+      setAdminProfileSaving(false);
+    }
+  };
+
+  const handleToggleAdminTheme = async (newTheme) => {
+    setActiveTheme(newTheme);
+    applyTheme(newTheme);
+    try {
+      await api.put("/auth/admin-settings", { theme: newTheme });
+      updateUser({ settings: { theme: newTheme } });
+    } catch {
+      // kept in localStorage
+    }
+    toast.success(`Theme set to ${newTheme} mode.`);
+  };
+  // SLA and Department configs
+  const [slaConfig, setSlaConfig] = useState({ Critical: 2, High: 6, Medium: 24, Low: 72 });
+  const [newDepartment, setNewDepartment] = useState("");
+
+  // Modals
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [selectedWorker, setSelectedWorker] = useState(null);
   const [showAssignmentModal, setShowAssignmentModal] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [regionFilter, setRegionFilter] = useState("all");
-  const [categoryFilter, setCategoryFilter] = useState("all");
-  const [priorityFilter, setPriorityFilter] = useState("all");
   const [selectedAudit, setSelectedAudit] = useState(null);
   const [adminResponseToWorker, setAdminResponseToWorker] = useState("");
   const [adminResponseToCitizen, setAdminResponseToCitizen] = useState("");
   const [adminResponseImageUrl, setAdminResponseImageUrl] = useState("");
-  const [slaConfig, setSlaConfig] = useState({ Critical: 2, High: 6, Medium: 24, Low: 72 });
-  const [departments, setDepartments] = useState([]);
-  const [newDepartment, setNewDepartment] = useState("");
-  const [stateFilter, setStateFilter] = useState("all");
-  const [addressFilter, setAddressFilter] = useState("");
-  const [activeSection, setActiveSection] = useState("dashboard");
-  const [feedbackList, setFeedbackList] = useState([]);
-  const dashboardRef = useRef(null);
-  const workersRef = useRef(null);
-  const complaintsRef = useRef(null);
-  const feedbackRef = useRef(null);
 
-  // Workers Directory State
-  const [workerSearch, setWorkerSearch] = useState("");
-  const [workerStateFilter, setWorkerStateFilter] = useState("all");
-  const [workerCityFilter, setWorkerCityFilter] = useState("all");
-
-  // Worker Assignment Modal Search State
-  const [modalWorkerSearch, setModalWorkerSearch] = useState("");
-  const [modalWorkerState, setModalWorkerState] = useState("");
-  const [modalWorkerCity, setModalWorkerCity] = useState("");
-  const [filterByCategoryOnly, setFilterByCategoryOnly] = useState(true);
-
-  // Eligible workers & audit result fetched from backend for the selected complaint
+  // Assignment Modal Internal State
   const [eligibleWorkers, setEligibleWorkers] = useState([]);
   const [eligibleLoading, setEligibleLoading] = useState(false);
-  const [assignmentAudit, setAssignmentAudit] = useState(null);
+
+  // Filters for All Complaints Tab
+  const [searchQuery, setSearchQuery] = useState("");
+  const [stateFilter, setStateFilter] = useState("all");
+  const [districtFilter, setDistrictFilter] = useState("all");
+  const [deptFilter, setDeptFilter] = useState("all");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [workerFilter, setWorkerFilter] = useState("all");
+
+  // Filters for Workers Tab
+  const [workerSearch, setWorkerSearch] = useState("");
+  const [workerStateFilter, setWorkerStateFilter] = useState("all");
+
+  // Filters for Users Tab
+  const [userSearch, setUserSearch] = useState("");
+  const [userRoleFilter, setUserRoleFilter] = useState("all");
+
+  // Filter for Website Issues Tab
+  const [issueStatusFilter, setIssueStatusFilter] = useState("all");
 
   useEffect(() => {
-    fetchComplaints();
-    fetchWorkers();
-    fetchAdminConfig();
-    fetchFeedback();
+    fetchAllData();
   }, []);
+
+  const fetchAllData = async () => {
+    setLoading(true);
+    await Promise.allSettled([
+      fetchComplaints(),
+      fetchWorkers(),
+      fetchUsers(),
+      fetchWebsiteIssues(),
+      fetchFeedback(),
+      fetchAdminConfig(),
+    ]);
+    setLoading(false);
+  };
+
+  const fetchComplaints = async () => {
+    try {
+      const list = await fetchAdminComplaints();
+      setComplaints(list || []);
+    } catch (err) {
+      console.error("Admin complaints fetch error:", err);
+      toast.error("Failed to load complaints.");
+      setComplaints([]);
+    }
+  };
+
+  const fetchWorkers = async () => {
+    try {
+      const res = await api.get("/admin/workers");
+      setWorkers(res.data || []);
+    } catch (err) {
+      console.error("Workers fetch error:", err);
+      setWorkers([]);
+    }
+  };
+
+  const fetchUsers = async () => {
+    try {
+      const res = await api.get("/admin/users");
+      setUsersList(res.data || []);
+    } catch (err) {
+      console.warn("Users fetch error:", err);
+      setUsersList([]);
+    }
+  };
+
+  const fetchWebsiteIssues = async () => {
+    try {
+      const res = await api.get("/website-issues");
+      setWebsiteIssues(res.data || []);
+    } catch (err) {
+      console.warn("Website issues fetch error:", err);
+      setWebsiteIssues([]);
+    }
+  };
 
   const fetchFeedback = async () => {
     try {
@@ -95,50 +208,12 @@ const AdminDashboard = () => {
     }
   };
 
-  const markFeedbackReviewed = async (feedbackId) => {
-    try {
-      await api.put(`/admin/feedback/${feedbackId}/review`, { admin_note: "Reviewed by admin" });
-      toast.success("Feedback marked as reviewed.");
-      fetchFeedback();
-    } catch {
-      toast.error("Failed to update feedback.");
-    }
-  };
-
-  const fetchWorkers = async () => {
-    try {
-      const res = await api.get("/admin/workers");
-      setWorkers(res.data || []);
-    } catch (err) {
-      console.error("Workers fetch error:", err?.response?.data || err);
-      toast.error("Failed to load workers.");
-      setWorkers([]);
-    }
-  };
-
-  const fetchComplaints = async () => {
-    try {
-      const list = await fetchAdminComplaints();
-      setComplaints(list);
-    } catch (err) {
-      console.error("Admin complaints fetch error:", err?.response?.data || err);
-      toast.error("Failed to load complaints.");
-      setComplaints([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const fetchAdminConfig = async () => {
     try {
-      const [slaRes, deptRes] = await Promise.all([
-        api.get(`/admin/sla-config`),
-        api.get(`/admin/departments`)
-      ]);
+      const slaRes = await api.get(`/admin/sla-config`);
       setSlaConfig(slaRes.data || { Critical: 2, High: 6, Medium: 24, Low: 72 });
-      setDepartments(deptRes.data || []);
-    } catch (err) {
-      // keep dashboard usable even if config endpoints fail
+    } catch {
+      // Keep dashboard functional
     }
   };
 
@@ -163,17 +238,24 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleAdminResponsePhotoChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) {
-      setAdminResponseImageUrl("");
-      return;
+  const updateWebsiteIssueStatus = async (issueId, status) => {
+    try {
+      await api.put(`/website-issues/${issueId}`, { status, admin_notes: `Status marked as ${status} by admin` });
+      toast.success(`Portal issue status updated to ${status}.`);
+      fetchWebsiteIssues();
+    } catch {
+      toast.error("Failed to update issue status.");
     }
+  };
 
-    const reader = new FileReader();
-    reader.onload = () => setAdminResponseImageUrl(String(reader.result || ""));
-    reader.onerror = () => setAdminResponseImageUrl("");
-    reader.readAsDataURL(file);
+  const markFeedbackReviewed = async (feedbackId) => {
+    try {
+      await api.put(`/admin/feedback/${feedbackId}/review`, { admin_note: "Reviewed by admin" });
+      toast.success("Feedback marked as reviewed.");
+      fetchFeedback();
+    } catch {
+      toast.error("Failed to update feedback.");
+    }
   };
 
   const activeComplaints = useMemo(
@@ -182,67 +264,133 @@ const AdminDashboard = () => {
   );
 
   const stats = useMemo(() => ({
+    total: complaints.length,
     inQueue: activeComplaints.length,
-    pending: activeComplaints.filter((c) => c.status === "PENDING_ADMIN_VERIFY").length,
-    inField: activeComplaints.filter((c) => ["ASSIGNED_TO_WORKER", "IN_PROGRESS"].includes(c.status)).length,
-    awaitingAudit: activeComplaints.filter((c) => c.status === "WORKER_COMPLETED").length,
-    critical: activeComplaints.filter((c) => c.priority_level === "Critical").length,
-    reopened: activeComplaints.filter((c) => c.status === "REOPENED").length,
+    pending: complaints.filter((c) => ["PENDING_ADMIN_VERIFY", "SUBMITTED"].includes(c.status)).length,
+    assigned: complaints.filter((c) => c.status === "ASSIGNED_TO_WORKER").length,
+    inProgress: complaints.filter((c) => c.status === "IN_PROGRESS").length,
+    awaitingAudit: complaints.filter((c) => c.status === "WORKER_COMPLETED").length,
+    critical: complaints.filter((c) => c.priority_level === "Critical").length,
+    reopened: complaints.filter((c) => c.status === "REOPENED").length,
     resolved: complaints.filter((c) => c.status === "RESOLVED").length,
     totalWorkers: workers.length,
     activeWorkers: workers.filter((w) => (w.active_tasks || 0) > 0).length,
-  }), [activeComplaints, complaints, workers]);
+    openWebsiteIssues: websiteIssues.filter((i) => i.status !== "RESOLVED" && i.status !== "CLOSED").length,
+  }), [complaints, activeComplaints, workers, websiteIssues]);
 
   const stateOptions = useMemo(() => getAllStates(), []);
+  const filterDistricts = useMemo(() => {
+    if (stateFilter === "all" || !stateFilter) return [];
+    return getDistrictsForState(stateFilter) || [];
+  }, [stateFilter]);
 
-  const workerSummary = useMemo(() => ({
-    total: workers.length,
-    withGps: workers.filter((w) => (w.latitude || w.gps_lat) && (w.longitude || w.gps_long)).length,
-    busy: workers.filter((w) => Number(w.active_tasks || 0) > 0).length,
-  }), [workers]);
+  // Comprehensive multi-filter for All Complaints
+  const filteredAllComplaints = useMemo(() => {
+    return complaints.filter((c) => {
+      // Status filter
+      if (statusFilter !== "all" && c.status !== statusFilter) return false;
+      // Search
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase();
+        const searchable = `${c.title || ""} ${c.description || ""} ${c.category || ""} ${c.complaint_type || ""} ${c.address || ""} ${c._id || ""}`.toLowerCase();
+        if (!searchable.includes(q)) return false;
+      }
+      // State
+      if (stateFilter !== "all" && String(c.state || "").toLowerCase() !== stateFilter.toLowerCase()) return false;
+      // District
+      if (districtFilter !== "all") {
+        const d = districtFilter.toLowerCase();
+        const match = String(c.district || c.city || "").toLowerCase() === d;
+        if (!match) return false;
+      }
+      // Department
+      if (deptFilter !== "all" && c.category !== deptFilter) return false;
+      // Complaint Type
+      if (typeFilter && !String(c.complaint_type || "").toLowerCase().includes(typeFilter.toLowerCase())) return false;
+      // Priority
+      if (priorityFilter !== "all" && String(c.priority_level || "").toLowerCase() !== priorityFilter.toLowerCase()) return false;
+      // Worker
+      if (workerFilter !== "all" && c.assigned_worker_uid !== workerFilter && c.assigned_worker_id !== workerFilter) return false;
 
+      return true;
+    });
+  }, [complaints, searchQuery, stateFilter, districtFilter, deptFilter, typeFilter, priorityFilter, statusFilter, workerFilter]);
+
+  // Section-specific complaints lists
+  const pendingComplaints = useMemo(
+    () => complaints.filter((c) => ["PENDING_ADMIN_VERIFY", "SUBMITTED"].includes(c.status)),
+    [complaints]
+  );
+  const assignedComplaints = useMemo(
+    () => complaints.filter((c) => c.status === "ASSIGNED_TO_WORKER"),
+    [complaints]
+  );
+  const inProgressComplaints = useMemo(
+    () => complaints.filter((c) => c.status === "IN_PROGRESS"),
+    [complaints]
+  );
+  const resolvedComplaints = useMemo(
+    () => complaints.filter((c) => c.status === "WORKER_COMPLETED"),
+    [complaints]
+  );
+  const completedComplaints = useMemo(
+    () => complaints.filter((c) => c.status === "RESOLVED"),
+    [complaints]
+  );
+
+  // Filtered Workers list
   const filteredWorkers = useMemo(() => {
     return workers.filter((worker) => {
-      const searchText = `${worker.name} ${worker.email} ${worker.state} ${worker.city} ${worker.ward} ${worker.street} ${worker.department || ""}`.toLowerCase();
+      const searchText = `${worker.name} ${worker.email} ${worker.state} ${worker.city} ${worker.ward} ${worker.department || ""}`.toLowerCase();
       const matchesSearch = !workerSearch || searchText.includes(workerSearch.toLowerCase());
       const matchesState = workerStateFilter === "all" || String(worker.state || "").toLowerCase() === workerStateFilter.toLowerCase();
-      const matchesCity = workerCityFilter === "all" || String(worker.city || "").toLowerCase() === workerCityFilter.toLowerCase();
-      return matchesSearch && matchesState && matchesCity;
+      return matchesSearch && matchesState;
     });
-  }, [workers, workerSearch, workerStateFilter, workerCityFilter]);
+  }, [workers, workerSearch, workerStateFilter]);
 
-  const handleSectionScroll = (section) => {
-    const refs = {
-      dashboard: dashboardRef,
-      workers: workersRef,
-      complaints: complaintsRef,
-      feedback: feedbackRef,
-    };
-    const target = refs[section]?.current;
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Filtered Users list
+  const filteredUsers = useMemo(() => {
+    return usersList.filter((u) => {
+      const searchText = `${u.name || ""} ${u.email || ""} ${u.city || ""} ${u.state || ""}`.toLowerCase();
+      const matchesSearch = !userSearch || searchText.includes(userSearch.toLowerCase());
+      const matchesRole = userRoleFilter === "all" || (u.role || "citizen").toLowerCase() === userRoleFilter.toLowerCase();
+      return matchesSearch && matchesRole;
+    });
+  }, [usersList, userSearch, userRoleFilter]);
+
+  // Filtered Website Issues
+  const filteredWebsiteIssues = useMemo(() => {
+    return websiteIssues.filter((i) => {
+      if (issueStatusFilter !== "all" && i.status !== issueStatusFilter) return false;
+      return true;
+    });
+  }, [websiteIssues, issueStatusFilter]);
+
+  // Assignment Modal Logic
+  const openAssignmentModal = async (complaint) => {
+    setSelectedComplaint(complaint);
+    setSelectedWorker(null);
+    setEligibleWorkers([]);
+    setShowAssignmentModal(true);
+
+    setEligibleLoading(true);
+    try {
+      const res = await api.get(`/admin/eligible-workers/${complaint._id}`);
+      const data = res.data;
+      const list = data?.eligible_workers || [];
+      setEligibleWorkers(list);
+      if (data?.nearest_worker) {
+        setSelectedWorker(data.nearest_worker);
+      } else if (list.length > 0) {
+        setSelectedWorker(list[0]);
+      }
+    } catch (err) {
+      console.warn("Eligible workers audit error:", err);
+      toast.warn("Could not audit eligible workers for this complaint.");
+      setEligibleWorkers([]);
+    } finally {
+      setEligibleLoading(false);
     }
-    setActiveSection(section);
-  };
-
-  const cityOptions = useMemo(() => {
-    const set = new Set(
-      activeComplaints.map((c) => (c.city || "").trim()).filter(Boolean)
-    );
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [activeComplaints]);
-  const categoryOptions = useMemo(() => {
-    const set = new Set(activeComplaints.map((c) => (c.category || "").trim()).filter(Boolean));
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [activeComplaints]);
-
-  const statusMatchesFilter = (c, statusFilter) => {
-    const st = String(c.status || "").toUpperCase();
-    if (statusFilter === "all") return true;
-    if (statusFilter === "VERIFIED") {
-      return st === "VERIFIED";
-    }
-    return st === String(statusFilter).toUpperCase();
   };
 
   const handleAssignWorker = async (complaintId, workerId) => {
@@ -252,103 +400,22 @@ const AdminDashboard = () => {
       setShowAssignmentModal(false);
       setSelectedComplaint(null);
       setSelectedWorker(null);
-      setAssignmentAudit(null);
       fetchComplaints();
     } catch (err) {
-      toast.error("Assignment failed: " + (err.response?.data?.detail || err.message || "Network error"));
+      toast.error("Assignment failed: " + (err.response?.data?.detail || err.message));
     }
-  };
-
-  const openAssignmentModal = async (complaint) => {
-    setSelectedComplaint(complaint);
-    setModalWorkerSearch("");
-    setModalWorkerState("");
-    setModalWorkerCity("");
-    setFilterByCategoryOnly(true);
-    setSelectedWorker(null);
-    setEligibleWorkers([]);
-    setAssignmentAudit(null);
-    setShowAssignmentModal(true);
-    
-    // Fetch strict automated audit result from backend (State -> District -> Dept -> Avail -> GPS Distance)
-    setEligibleLoading(true);
-    try {
-      const res = await api.get(`/admin/eligible-workers/${complaint._id}`);
-      const data = res.data;
-      setAssignmentAudit(data);
-      const list = data?.eligible_workers || [];
-      setEligibleWorkers(list);
-      if (data?.nearest_worker) {
-        setSelectedWorker(data.nearest_worker);
-      } else if (list.length > 0) {
-        setSelectedWorker(list[0]);
-      }
-    } catch (err) {
-      console.warn("Failed to audit eligible workers:", err);
-      toast.warn("Could not audit eligible workers for this complaint.");
-      setAssignmentAudit(null);
-      setEligibleWorkers([]);
-    } finally {
-      setEligibleLoading(false);
-    }
-  };
-
-  const getWorkersForComplaint = (complaint) => {
-    if (!complaint) return [];
-    return workers
-      .filter((worker) => workerMatchesComplaint(worker, complaint))
-      .sort((a, b) => (a.active_tasks || 0) - (b.active_tasks || 0));
-  };
-
-  const calculateDistance = (lat1, lon1, lat2, lon2) => {
-    const R = 6371; // Earth's radius in km
-    const dLat = (lat2 - lat1) * Math.PI / 180;
-    const dLon = (lon2 - lon1) * Math.PI / 180;
-    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-              Math.sin(dLon/2) * Math.sin(dLon/2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-    return R * c;
-  };
-
-  const getNearestWorkers = (complaint, maxDistance = 10) => {
-    if (!complaint || !complaint.gps_lat || !complaint.gps_long) return [];
-    return workers
-      .filter(worker => (worker.latitude || worker.gps_lat) && (worker.longitude || worker.gps_long))
-      .map(worker => ({
-        ...worker,
-        distance: calculateDistance(
-          complaint.gps_lat, complaint.gps_long,
-          worker.latitude || worker.gps_lat,
-          worker.longitude || worker.gps_long
-        )
-      }))
-      .filter(worker => worker.distance <= maxDistance)
-      .sort((a, b) => a.distance - b.distance)
-      .slice(0, 5);
   };
 
   const handleVerify = async (id) => {
     try {
-      // Only verify + AI score — do NOT auto-assign.
-      // Admin must open the assignment modal and pick ONE eligible worker.
       const res = await api.put(`/admin/verify/${id}`, { status: "VERIFIED" });
       toast.success(
-        `Complaint verified. Priority: ${res.data?.priority || "Scored"}. ` +
-        "Please assign an eligible worker via 'Assign Worker'."
+        `Complaint verified. AI Priority: ${res.data?.priority || "Scored"}. Please assign a worker.`
       );
       fetchComplaints();
     } catch (err) {
-      toast.error(
-        "Verification failed: " + (err.response?.data?.detail || err.response?.data || err.message || "Network Error")
-      );
+      toast.error("Verification failed: " + (err.response?.data?.detail || err.message));
     }
-  };
-
-  // handleAssignOnly retained for any legacy call-sites, now simply opens the modal
-  const handleAssignOnly = (id) => {
-    const c = complaints.find((comp) => comp._id === id);
-    if (c) openAssignmentModal(c);
   };
 
   const openAuditModal = (c) => {
@@ -361,1086 +428,1417 @@ const AdminDashboard = () => {
   const handleAuditSolution = async (id, approve) => {
     try {
       if (!adminResponseToWorker.trim()) {
-        return toast.error("Please enter admin response for worker.");
+        return toast.error("Please enter admin note for worker.");
       }
-
       if (approve) {
         if (!adminResponseToCitizen.trim()) {
-          return toast.error("Please enter the resolution message for the citizen.");
-        }
-        if (!adminResponseImageUrl) {
-          return toast.error("Please upload the resolution photo for the citizen response.");
-        }
-      } else {
-        if (!adminResponseToCitizen.trim()) {
-          return toast.error("Please enter the message for the citizen when reopening.");
+          return toast.error("Please enter resolution message for citizen.");
         }
       }
 
-       // 1) Update complaint status in backend first
-       await api.put(`/admin/verify-solution/${id}?approve=${approve}`, {
-          admin_note: adminResponseToWorker || "Integrity audit complete.",
-          admin_response_message: adminResponseToCitizen || "Integrity audit complete.",
-          admin_response_image_url: adminResponseImageUrl || null
-       });
-       
-       const c = complaints.find(comp => comp._id === id);
-       // 2) Email notification (non-blocking)
-       if (approve) {
-         try {
-           await sendNotification("PROBLEM_SOLVED", {
-             to_email: c?.citizen_email || c?.email || "citizen@authority.in",
-             name: c?.citizen_name || "Citizen",
-             complaint_id: id,
-             category: c?.category,
-             address: c?.address,
-             message: adminResponseToCitizen || "Your complaint has been resolved by the municipal authority.",
-             photo_url: adminResponseImageUrl || c?.worker_proof_image_url
-           });
-         } catch (emailErr) {
-           console.warn("EmailJS notification failed:", emailErr);
-           toast.warn("Mission updated, but email notification failed.");
-         }
-       } else {
-         try {
-           await sendNotification("REOPENED", {
-             to_email: c?.citizen_email || c?.email || "citizen@authority.in",
-             name: c?.citizen_name || "Citizen",
-             complaint_id: id,
-             category: c?.category,
-             address: c?.address,
-             message: adminResponseToCitizen || "Your complaint has been reopened for further review."
-           });
-         } catch (emailErr) {
-           console.warn("EmailJS notification failed:", emailErr);
-           toast.warn("Mission reopened, but email notification failed.");
-         }
-       }
+      await api.put(`/admin/verify-solution/${id}?approve=${approve}`, {
+        admin_note: adminResponseToWorker,
+        admin_response_message: adminResponseToCitizen,
+        admin_response_image_url: adminResponseImageUrl || null,
+      });
 
-      toast.success(approve ? "Complaint resolved and removed from processing queue." : "Complaint reopened for processing.");
-       setSelectedAudit(null);
-       setAdminResponseToWorker("");
-       setAdminResponseToCitizen("");
-       setAdminResponseImageUrl("");
-       if (approve) {
-         setComplaints((prev) => prev.filter((comp) => comp._id !== id));
-       } else {
-         fetchComplaints();
-       }
+      const c = complaints.find((comp) => comp._id === id);
+      if (approve) {
+        try {
+          await sendNotification("PROBLEM_SOLVED", {
+            to_email: c?.citizen_email || c?.email || "citizen@authority.in",
+            name: c?.citizen_name || "Citizen",
+            complaint_id: id,
+            category: c?.category,
+            address: c?.address,
+            message: adminResponseToCitizen,
+            photo_url: adminResponseImageUrl || c?.worker_proof_image_url,
+          });
+        } catch (e) {
+          console.warn("Email alert error:", e);
+        }
+      }
+
+      toast.success(approve ? "Complaint marked RESOLVED." : "Complaint reopened for rework.");
+      setSelectedAudit(null);
+      setAdminResponseToWorker("");
+      setAdminResponseToCitizen("");
+      setAdminResponseImageUrl("");
+      fetchComplaints();
     } catch (err) {
-       toast.error(
-         "Audit protocol failed: " +
-           (err.response?.data?.detail || err.response?.data || err.message || "Network Error")
-       );
+      toast.error("Audit protocol failed: " + (err.response?.data?.detail || err.message));
     }
   };
 
-  const filteredComplaints = activeComplaints.filter((c) => {
-    if (!statusMatchesFilter(c, filter)) return false;
-    const q = searchQuery.toLowerCase().trim();
-    const searchable = `${c.category} ${c.address} ${c.village} ${c.street} ${c.city || ""} ${c.state || ""}`.toLowerCase();
-    const matchesSearch = !q || searchable.includes(q);
-    const stateOk = stateFilter === "all" || String(c.state || "").toLowerCase() === stateFilter.toLowerCase();
-    const regionOk =
-      regionFilter === "all" ||
-      String(c.city || "").toLowerCase() === regionFilter.toLowerCase();
-    const categoryOk = categoryFilter === "all" || String(c.category || "").toLowerCase() === categoryFilter.toLowerCase();
-    const priorityOk = priorityFilter === "all" || String(c.priority_level || "").toLowerCase() === priorityFilter.toLowerCase();
-    const addressOk = !addressFilter || searchable.includes(addressFilter.toLowerCase());
-    return matchesSearch && stateOk && regionOk && categoryOk && priorityOk && addressOk;
-  });
-
-  const sortedFilteredComplaints = useMemo(() => {
-    const priorityWeight = {
-      "critical": 4,
-      "high": 3,
-      "medium": 2,
-      "low": 1
-    };
-    return [...filteredComplaints].sort((a, b) => {
-      const weightA = priorityWeight[String(a.priority_level || "").toLowerCase()] || 0;
-      const weightB = priorityWeight[String(b.priority_level || "").toLowerCase()] || 0;
-      if (weightB !== weightA) {
-        return weightB - weightA;
-      }
-      const scoreA = Number(a.priority_score || 0);
-      const scoreB = Number(b.priority_score || 0);
-      if (scoreB !== scoreA) {
-        return scoreB - scoreA;
-      }
-      return String(b._id).localeCompare(String(a._id));
-    });
-  }, [filteredComplaints]);
-
-  // Workers Directory Filtered List
-  const filteredWorkersList = useMemo(() => {
-    return workers.filter((w) => {
-      const q = workerSearch.toLowerCase().trim();
-      const nameMatch = !q || 
-        String(w.name || "").toLowerCase().includes(q) || 
-        String(w.email || "").toLowerCase().includes(q) ||
-        String(w.phone || "").toLowerCase().includes(q) ||
-        String(w.department || "").toLowerCase().includes(q);
-      const stateMatch = workerStateFilter === "all" || String(w.state || "").toLowerCase() === workerStateFilter.toLowerCase();
-      const cityMatch = workerCityFilter === "all" || String(w.city || "").toLowerCase() === workerCityFilter.toLowerCase();
-      return nameMatch && stateMatch && cityMatch;
-    });
-  }, [workers, workerSearch, workerStateFilter, workerCityFilter]);
-
-  const handleWorkerStateChange = (stateVal) => {
-    setWorkerStateFilter(stateVal);
-    setWorkerCityFilter("all");
-  };
-
-  const workerStates = useMemo(() => {
-    return getAllStates();
-  }, []);
-
-  const workerCities = useMemo(() => {
-    if (workerStateFilter === "all") return [];
-    return getDistrictsForState(workerStateFilter);
-  }, [workerStateFilter]);
-
-  // Modal Filtered Workers — uses eligibleWorkers from backend (already filtered by dept+location+availability)
-  const modalFilteredWorkers = useMemo(() => {
-    if (!selectedComplaint) return [];
-    const norm = (s) => String(s || "").trim().toLowerCase();
-    return eligibleWorkers.filter((w) => {
-      // Additional client-side state/city filters if admin wants to narrow down
-      if (modalWorkerState && norm(w.state) !== norm(modalWorkerState)) return false;
-      if (modalWorkerCity && norm(w.city) !== norm(modalWorkerCity)) return false;
-      const q = modalWorkerSearch.toLowerCase().trim();
-      if (!q) return true;
-      return (
-        norm(w.name).includes(q) ||
-        norm(w.email).includes(q) ||
-        norm(w.department).includes(q)
-      );
-    });
-  }, [eligibleWorkers, selectedComplaint, modalWorkerSearch, modalWorkerState, modalWorkerCity]);
-
-  const recommendedWorkers = useMemo(() => {
-    // Show top 3 eligible workers (already sorted by fewest active tasks from backend)
-    return eligibleWorkers.slice(0, 3);
-  }, [eligibleWorkers]);
-
   const exportAuditCsv = () => {
-    const rows = filteredComplaints;
-    const header = ["id", "category", "city", "status", "priority", "worker_uid", "address"];
-    const lines = [
-      header.join(","),
-      ...rows.map((c) =>
-        [
-          c._id,
-          `"${String(c.category || "").replace(/"/g, '""')}"`,
-          `"${String(c.city || "").replace(/"/g, '""')}"`,
-          c.status,
-          c.priority_level || "",
-          c.worker_uid || "",
-          `"${String(c.address || "").replace(/"/g, '""')}"`,
-        ].join(",")
-      ),
-    ];
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `complaint-queue-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Report downloaded.");
+    const headers = ["ID", "Category", "Title", "State", "District", "Priority", "Status", "Created At"];
+    const rows = complaints.map((c) => [
+      c._id,
+      `"${c.category || ""}"`,
+      `"${c.title || c.complaint_type || ""}"`,
+      `"${c.state || ""}"`,
+      `"${c.district || c.city || ""}"`,
+      c.priority_level || "Normal",
+      c.status,
+      c.created_at,
+    ]);
+    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `grievances_audit_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
-    <div className="page-shell theme-admin w-full p-3 sm:p-4">
-      <div className="page-container space-y-4 pb-12">
-        {/* Admin Header */}
-        <div className="surface-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="page-shell theme-admin p-3 sm:p-6 min-h-[calc(100vh-4rem)]">
+      <div className="mx-auto max-w-7xl space-y-6">
+        {/* Top Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-black text-black sm:text-2xl">Admin Dashboard</h1>
-            <p className="text-xs text-slate-600">Complaints · Workers · Verify resolutions</p>
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => { setLoading(true); fetchComplaints(); fetchWorkers(); fetchFeedback(); }}
-              className="btn-secondary cursor-pointer px-3 py-2 text-xs"
-            >
-              <RefreshCcw size={14} /> Refresh
-            </button>
-            <button type="button" onClick={exportAuditCsv} className="btn-primary cursor-pointer px-3 py-2 text-xs">
-              Export CSV
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3">
-            {[
-              { key: 'dashboard', label: 'Overview' },
-              { key: 'workers', label: 'Workers' },
-              { key: 'complaints', label: 'Processing Queue' },
-              { key: 'feedback', label: 'Citizen Feedback' },
-            ].map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => handleSectionScroll(item.key)}
-                className={`cursor-pointer rounded-lg px-3 py-2 text-[10px] font-bold uppercase tracking-wide transition-all ${
-                  activeSection === item.key
-                    ? 'bg-blue-900 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-        </div>
-
-        {/* KPI Section — active processing only */}
-        <div ref={dashboardRef} className="grid grid-cols-2 gap-2 lg:grid-cols-6">
-          <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-center">
-            <Layers size={22} className="mx-auto mb-1 text-blue-700" />
-            <p className="text-xl font-black text-blue-900">{stats.inQueue}</p>
-            <p className="text-[10px] font-bold uppercase text-blue-800">In Queue</p>
-          </div>
-          <div className="rounded-xl border border-pink-200 bg-pink-50 p-3 text-center">
-            <Clock size={22} className="mx-auto mb-1 text-pink-700" />
-            <p className="text-xl font-black text-pink-900">{stats.pending}</p>
-            <p className="text-[10px] font-bold uppercase text-pink-800">Pending</p>
-          </div>
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-center">
-            <Activity size={22} className="mx-auto mb-1 text-amber-700" />
-            <p className="text-xl font-black text-amber-900">{stats.inField}</p>
-            <p className="text-[10px] font-bold uppercase text-amber-800">In Field</p>
-          </div>
-          <div className="rounded-xl border border-green-200 bg-green-50 p-3 text-center">
-            <CheckCircle size={22} className="mx-auto mb-1 text-green-800" />
-            <p className="text-xl font-black text-green-900">{stats.awaitingAudit}</p>
-            <p className="text-[10px] font-bold uppercase text-green-800">Needs Audit</p>
-          </div>
-          <div className="rounded-xl border border-purple-200 bg-purple-50 p-3 text-center">
-            <Users size={22} className="mx-auto mb-1 text-purple-700" />
-            <p className="text-xl font-black text-purple-900">{stats.totalWorkers}</p>
-            <p className="text-[10px] font-bold uppercase text-purple-800">Workers</p>
-          </div>
-          <div className="rounded-xl border border-cyan-200 bg-cyan-50 p-3 text-center">
-            <UserCheck size={22} className="mx-auto mb-1 text-cyan-700" />
-            <p className="text-xl font-black text-cyan-900">{stats.activeWorkers}</p>
-            <p className="text-[10px] font-bold uppercase text-cyan-800">Active</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            { key: "all", label: "All Active", count: stats.inQueue, color: "border-slate-200 bg-white" },
-            { key: "PENDING_ADMIN_VERIFY", label: "Pending Verify", count: stats.pending, color: "border-pink-200 bg-pink-50" },
-            { key: "VERIFIED", label: "Verified", count: activeComplaints.filter((c) => c.status === "VERIFIED").length, color: "border-indigo-200 bg-indigo-50" },
-            { key: "ASSIGNED_TO_WORKER", label: "Assigned", count: activeComplaints.filter((c) => c.status === "ASSIGNED_TO_WORKER").length, color: "border-blue-200 bg-blue-50" },
-            { key: "WORKER_COMPLETED", label: "Needs Audit", count: stats.awaitingAudit, color: "border-green-200 bg-green-50" },
-            { key: "REOPENED", label: "Reopened", count: stats.reopened, color: "border-red-200 bg-red-50" },
-          ].map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setFilter(item.key)}
-              className={`cursor-pointer rounded-lg border p-2 text-left transition-all ${
-                filter === item.key ? "ring-2 ring-blue-600" : ""
-              } ${item.color}`}
-            >
-              <p className="text-lg font-black text-black">{item.count}</p>
-              <p className="text-[9px] font-bold uppercase text-slate-700">{item.label}</p>
-            </button>
-          ))}
-        </div>
-
-
-        {/* Field Workers Directory Section */}
-        <div ref={workersRef} className="rounded-[32px] bg-white border border-slate-100 p-8 shadow-sm">
-          <div className="mb-8 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-            <div>
-              <h3 className="text-2xl font-black text-black">Field Workers Directory</h3>
-              <p className="text-xs font-bold text-pink-700 uppercase tracking-widest mt-1">Directory of Registered Response Staff</p>
+            <div className="flex items-center gap-2">
+              <span className="rounded-md bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-900 flex items-center gap-1">
+                <ShieldCheck size={14} className="text-blue-700" /> Administrative Command Center
+              </span>
+              <span className="text-xs text-slate-500 font-medium">Smart Public Complaint Management</span>
             </div>
-            <div className="flex flex-wrap items-center gap-4">
-              {/* Search */}
-              <div className="flex items-center rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs">
-                <Search size={16} className="text-slate-500 mr-2" />
-                <input
-                  type="text"
-                  placeholder="Search workers name, duty..."
-                  className="bg-transparent text-xs font-medium tracking-wide text-black outline-none placeholder:text-slate-400 w-48"
-                  value={workerSearch}
-                  onChange={(e) => setWorkerSearch(e.target.value)}
-                />
+            <h1 className="mt-1 text-2xl font-black text-slate-900 tracking-tight sm:text-3xl">
+              System Control Dashboard
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600">
+              Audit complaints, dispatch workers, manage pan-India locations, and monitor citizen satisfaction.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={fetchAllData}
+              className="btn-secondary flex items-center gap-1.5 px-3 py-2 text-xs font-semibold"
+            >
+              <RefreshCcw size={14} className={loading ? "animate-spin" : ""} />
+              Refresh
+            </button>
+            <button
+              type="button"
+              onClick={exportAuditCsv}
+              className="btn-primary flex items-center gap-1.5 px-4 py-2 text-xs font-bold shadow"
+            >
+              <FileText size={14} /> Export CSV
+            </button>
+          </div>
+        </div>
+
+        {/* 1. OVERVIEW TAB */}
+        {activeSection === "overview" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+            {/* KPI Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div
+                onClick={() => setActiveSection("all-complaints")}
+                className="surface-card p-3.5 rounded-2xl border border-blue-200 bg-blue-50/60 cursor-pointer hover:border-blue-300 transition shadow-sm text-center"
+              >
+                <Layers size={20} className="mx-auto mb-1 text-blue-700" />
+                <p className="text-2xl font-black text-blue-950">{stats.total}</p>
+                <p className="text-[10px] font-bold uppercase text-blue-800">Total Grievances</p>
               </div>
-              {/* State Filter */}
-              <select
-                value={workerStateFilter}
-                onChange={(e) => handleWorkerStateChange(e.target.value)}
-                className="input-field rounded-2xl px-4 py-2 text-xs w-40"
+
+              <div
+                onClick={() => setActiveSection("pending")}
+                className="surface-card p-3.5 rounded-2xl border border-pink-200 bg-pink-50/60 cursor-pointer hover:border-pink-300 transition shadow-sm text-center"
               >
-                <option value="all">All States</option>
-                {workerStates.map((st) => (
-                  <option key={st} value={st}>{st}</option>
-                ))}
-              </select>
-              {/* City/District Filter */}
-              <select
-                value={workerCityFilter}
-                onChange={(e) => setWorkerCityFilter(e.target.value)}
-                className="input-field rounded-2xl px-4 py-2 text-xs w-40"
-                disabled={workerStateFilter === "all"}
+                <Clock size={20} className="mx-auto mb-1 text-pink-700" />
+                <p className="text-2xl font-black text-pink-950">{stats.pending}</p>
+                <p className="text-[10px] font-bold uppercase text-pink-800">Pending Review</p>
+              </div>
+
+              <div
+                onClick={() => setActiveSection("assigned")}
+                className="surface-card p-3.5 rounded-2xl border border-indigo-200 bg-indigo-50/60 cursor-pointer hover:border-indigo-300 transition shadow-sm text-center"
               >
-                <option value="all">All Cities</option>
-                {workerStateFilter !== "all" && workerCities.map((ct) => (
-                  <option key={ct} value={ct}>{ct}</option>
-                ))}
-              </select>
+                <Users size={20} className="mx-auto mb-1 text-indigo-700" />
+                <p className="text-2xl font-black text-indigo-950">{stats.assigned}</p>
+                <p className="text-[10px] font-bold uppercase text-indigo-800">Assigned</p>
+              </div>
+
+              <div
+                onClick={() => setActiveSection("inprogress")}
+                className="surface-card p-3.5 rounded-2xl border border-amber-200 bg-amber-50/60 cursor-pointer hover:border-amber-300 transition shadow-sm text-center"
+              >
+                <Activity size={20} className="mx-auto mb-1 text-amber-700" />
+                <p className="text-2xl font-black text-amber-950">{stats.inProgress}</p>
+                <p className="text-[10px] font-bold uppercase text-amber-800">In Field</p>
+              </div>
+
+              <div
+                onClick={() => setActiveSection("resolved")}
+                className="surface-card p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/60 cursor-pointer hover:border-emerald-300 transition shadow-sm text-center"
+              >
+                <AlertCircle size={20} className="mx-auto mb-1 text-emerald-700" />
+                <p className="text-2xl font-black text-emerald-950">{stats.awaitingAudit}</p>
+                <p className="text-[10px] font-bold uppercase text-emerald-800">Needs Audit</p>
+              </div>
+
+              <div
+                onClick={() => setActiveSection("completed")}
+                className="surface-card p-3.5 rounded-2xl border border-purple-200 bg-purple-50/60 cursor-pointer hover:border-purple-300 transition shadow-sm text-center"
+              >
+                <CheckCircle size={20} className="mx-auto mb-1 text-purple-700" />
+                <p className="text-2xl font-black text-purple-950">{stats.resolved}</p>
+                <p className="text-[10px] font-bold uppercase text-purple-800">Resolved</p>
+              </div>
             </div>
-          </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs font-black uppercase tracking-widest">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50">
-                  <th className="text-left p-4 font-black text-slate-700">Worker</th>
-                  <th className="text-left p-4 font-black text-slate-700">Duty / Department</th>
-                  <th className="text-left p-4 font-black text-slate-700">Location Area</th>
-                  <th className="text-left p-4 font-black text-slate-700">Contact</th>
-                  <th className="text-center p-4 font-black text-slate-700">Active Tasks</th>
-                  <th className="text-center p-4 font-black text-slate-700">Solved</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredWorkersList.length === 0 ? (
-                  <tr>
-                    <td colSpan="6" className="px-8 py-16 text-center text-slate-400">
-                      No registered workers match the search filters.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredWorkersList.map((worker) => (
-                    <tr key={worker.worker_uid || worker._id} className="hover:bg-slate-50 transition-colors">
-                      <td className="p-4">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-800 text-sm font-black">
-                            {String(worker.name || "W").charAt(0).toUpperCase()}
-                          </div>
-                          <div>
-                            <p className="text-xs font-black text-black">{worker.name}</p>
-                            <p className="text-[9px] text-slate-500 lowercase mt-0.5">{worker.email}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="p-4">
-                        <span className="inline-block rounded-lg bg-pink-50 border border-pink-100 px-2 py-1 text-[9px] font-bold text-pink-700">
-                          {worker.department || "General Force"}
-                        </span>
-                      </td>
-                      <td className="p-4">
-                        <p className="text-[10px] font-bold text-black">{worker.state || "—"}</p>
-                        <p className="text-[10px] font-bold text-black">{worker.city || "—"}</p>
-                        <p className="text-[9px] text-slate-500">{worker.ward || worker.street || "—"}</p>
-                      </td>
-                      <td className="p-4 text-[10px] font-bold text-black">
-                        {worker.phone || "—"}
-                      </td>
-                      <td className="p-4 text-center">
-                        <span className={`inline-flex items-center justify-center px-2.5 py-1 rounded-full text-xs font-black ${
-                          worker.active_tasks > 3 ? 'bg-red-100 text-red-800' :
-                          worker.active_tasks > 0 ? 'bg-amber-100 text-amber-800' :
-                          'bg-green-100 text-green-800'
-                        }`}>
-                          {worker.active_tasks || 0}
-                        </span>
-                      </td>
-                      <td className="p-4 text-center">
-                        <span className="inline-flex items-center justify-center rounded-full bg-green-100 px-2.5 py-1 text-xs font-black text-green-800">
-                          {worker.solved_count || 0}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+            {/* Critical Priority Alert */}
+            {stats.critical > 0 && (
+              <div className="rounded-2xl border border-red-300 bg-red-50/80 p-4 flex items-center justify-between gap-3 shadow-sm">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-3 w-3 relative">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-3 w-3 bg-red-600"></span>
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-bold text-red-950">Critical Safety & Public Hazard Complaints ({stats.critical})</h3>
+                    <p className="text-xs text-red-800">
+                      High voltage, pipeline burst, or flood risks require immediate field dispatch.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPriorityFilter("critical");
+                    setActiveSection("all-complaints");
+                  }}
+                  className="btn-primary bg-red-700 hover:bg-red-800 text-white px-4 py-1.5 text-xs font-bold shrink-0"
+                >
+                  View Critical Issues
+                </button>
+              </div>
+            )}
 
-        {/* Citizen Feedback Section */}
-        <div ref={feedbackRef} className="rounded-[32px] border border-slate-100 bg-white p-6 shadow-sm sm:p-8">
-          <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h3 className="text-xl font-black text-black sm:text-2xl">Citizen Feedback</h3>
-              <p className="text-[10px] font-bold uppercase tracking-widest text-pink-700">
-                Reviews &amp; unresolved issue reports from citizens
+            {/* Quick Action Cards Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div
+                onClick={() => setActiveSection("pending")}
+                className="surface-card p-4 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 transition cursor-pointer shadow-sm flex items-center justify-between"
+              >
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Verify Submissions</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{stats.pending} complaints awaiting review</p>
+                </div>
+                <ChevronRight className="text-slate-400" size={18} />
+              </div>
+
+              <div
+                onClick={() => setActiveSection("resolved")}
+                className="surface-card p-4 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 transition cursor-pointer shadow-sm flex items-center justify-between"
+              >
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Audit Worker Proofs</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{stats.awaitingAudit} photos submitted</p>
+                </div>
+                <ChevronRight className="text-slate-400" size={18} />
+              </div>
+
+              <div
+                onClick={() => setActiveSection("website-issues")}
+                className="surface-card p-4 rounded-2xl border border-slate-200 bg-white hover:border-slate-300 transition cursor-pointer shadow-sm flex items-center justify-between"
+              >
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Portal Technical Issues</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{stats.openWebsiteIssues} open bug reports</p>
+                </div>
+                <ChevronRight className="text-slate-400" size={18} />
+              </div>
+            </div>
+
+            {/* Recent Grievances Preview */}
+            <div className="surface-card rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Latest Active Grievances</h3>
+                  <p className="text-xs text-slate-500">Fast oversight of incoming community tickets</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection("all-complaints")}
+                  className="text-xs font-semibold text-blue-700 hover:underline flex items-center gap-1"
+                >
+                  View All ({complaints.length}) <ChevronRight size={14} />
+                </button>
+              </div>
+
+              <ComplaintsTable
+                complaints={complaints.slice(0, 5)}
+                onVerify={handleVerify}
+                onAssign={openAssignmentModal}
+                onAudit={openAuditModal}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {/* 2. ALL COMPLAINTS TAB (WITH COMPREHENSIVE FILTER BAR) */}
+        {activeSection === "all-complaints" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            {/* Filter Bar */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                  <input
+                    type="text"
+                    placeholder="Search by ID, title, description, or address..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="input-field pl-9 py-2 text-xs w-full"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setStateFilter("all");
+                    setDistrictFilter("all");
+                    setDeptFilter("all");
+                    setTypeFilter("");
+                    setPriorityFilter("all");
+                    setStatusFilter("all");
+                    setWorkerFilter("all");
+                  }}
+                  className="btn-secondary px-3 py-2 text-xs font-semibold shrink-0"
+                >
+                  Reset Filters
+                </button>
+              </div>
+
+              {/* 7-Filter Multi-Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-1 border-t border-slate-100">
+                {/* State */}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">State</label>
+                  <select
+                    value={stateFilter}
+                    onChange={(e) => {
+                      setStateFilter(e.target.value);
+                      setDistrictFilter("all");
+                    }}
+                    className="input-field py-1 text-xs w-full"
+                  >
+                    <option value="all">All States</option>
+                    {stateOptions.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* District */}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">District</label>
+                  <select
+                    value={districtFilter}
+                    disabled={stateFilter === "all"}
+                    onChange={(e) => setDistrictFilter(e.target.value)}
+                    className="input-field py-1 text-xs w-full disabled:bg-slate-100 disabled:cursor-not-allowed"
+                  >
+                    <option value="all">All Districts</option>
+                    {filterDistricts.map((d) => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Department */}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Department</label>
+                  <select
+                    value={deptFilter}
+                    onChange={(e) => setDeptFilter(e.target.value)}
+                    className="input-field py-1 text-xs w-full"
+                  >
+                    <option value="all">All Depts</option>
+                    {DEPARTMENTS_CATALOG.map((dept) => (
+                      <option key={dept.code} value={dept.name}>{dept.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Complaint Type */}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Type Keyword</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Wire, Leakage"
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value)}
+                    className="input-field py-1 text-xs w-full"
+                  />
+                </div>
+
+                {/* Priority */}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Priority</label>
+                  <select
+                    value={priorityFilter}
+                    onChange={(e) => setPriorityFilter(e.target.value)}
+                    className="input-field py-1 text-xs w-full"
+                  >
+                    <option value="all">All Priority</option>
+                    <option value="critical">Critical</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+                </div>
+
+                {/* Status */}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Status</label>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="input-field py-1 text-xs w-full"
+                  >
+                    <option value="all">All Status</option>
+                    <option value="PENDING_ADMIN_VERIFY">Pending Review</option>
+                    <option value="VERIFIED">Verified</option>
+                    <option value="ASSIGNED_TO_WORKER">Assigned</option>
+                    <option value="IN_PROGRESS">In Progress</option>
+                    <option value="WORKER_COMPLETED">Worker Done</option>
+                    <option value="RESOLVED">Resolved</option>
+                    <option value="REOPENED">Reopened</option>
+                  </select>
+                </div>
+
+                {/* Worker */}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Worker</label>
+                  <select
+                    value={workerFilter}
+                    onChange={(e) => setWorkerFilter(e.target.value)}
+                    className="input-field py-1 text-xs w-full"
+                  >
+                    <option value="all">All Workers</option>
+                    {workers.map((w) => (
+                      <option key={w.worker_uid || w._id} value={w.worker_uid || w._id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between px-1 text-xs font-semibold text-slate-600">
+              <span>Showing {filteredAllComplaints.length} of {complaints.length} complaints</span>
+            </div>
+
+            <div className="surface-card rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <ComplaintsTable
+                complaints={filteredAllComplaints}
+                onVerify={handleVerify}
+                onAssign={openAssignmentModal}
+                onAudit={openAuditModal}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {/* 3. PENDING REVIEW TAB */}
+        {activeSection === "pending" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="border-b border-slate-200 pb-2">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-800">
+                Pending Administrative Review ({pendingComplaints.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                New submissions needing initial administrative verification and AI scoring.
               </p>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-[10px] font-black text-amber-800">
-              <MessageSquare size={12} />
-              {feedbackList.filter((f) => !f.admin_reviewed).length} need review
-            </span>
-          </div>
 
-          {feedbackList.filter((f) => !f.admin_reviewed).length === 0 ? (
-            <p className="py-12 text-center text-sm text-slate-400">No citizen feedback yet.</p>
-          ) : (
-            <div className="space-y-3">
-              {feedbackList.filter((fb) => !fb.admin_reviewed).map((fb) => (
-                <div
-                  key={fb._id}
-                  className={`rounded-xl border p-4 ${
-                    !fb.solved && !fb.admin_reviewed
-                      ? "border-red-200 bg-red-50/50"
-                      : fb.admin_reviewed
-                      ? "border-slate-200 bg-slate-50"
-                      : "border-green-200 bg-green-50/30"
-                  }`}
+            <div className="surface-card rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <ComplaintsTable
+                complaints={pendingComplaints}
+                onVerify={handleVerify}
+                onAssign={openAssignmentModal}
+                onAudit={openAuditModal}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {/* 4. ASSIGNED TAB */}
+        {activeSection === "assigned" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="border-b border-slate-200 pb-2">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-800">
+                Assigned to Field Staff ({assignedComplaints.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Tickets dispatched to local department workers awaiting field start.
+              </p>
+            </div>
+
+            <div className="surface-card rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <ComplaintsTable
+                complaints={assignedComplaints}
+                onVerify={handleVerify}
+                onAssign={openAssignmentModal}
+                onAudit={openAuditModal}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {/* 5. IN PROGRESS TAB */}
+        {activeSection === "inprogress" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="border-b border-slate-200 pb-2">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-800">
+                Under Repair / In Progress ({inProgressComplaints.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Field teams are currently on site addressing these issues.
+              </p>
+            </div>
+
+            <div className="surface-card rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <ComplaintsTable
+                complaints={inProgressComplaints}
+                onVerify={handleVerify}
+                onAssign={openAssignmentModal}
+                onAudit={openAuditModal}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {/* 6. WORKER RESOLVED (NEEDS AUDIT) TAB */}
+        {activeSection === "resolved" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="border-b border-slate-200 pb-2">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-800">
+                Resolution Proofs Awaiting Audit ({resolvedComplaints.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Worker has submitted after-repair GPS photos. Audit the proof to resolve or reopen the ticket.
+              </p>
+            </div>
+
+            <div className="surface-card rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <ComplaintsTable
+                complaints={resolvedComplaints}
+                onVerify={handleVerify}
+                onAssign={openAssignmentModal}
+                onAudit={openAuditModal}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {/* 7. COMPLETED TAB */}
+        {activeSection === "completed" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="border-b border-slate-200 pb-2">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-800">
+                Completed & Verified Grievances ({completedComplaints.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Archived records of fully resolved public complaints.
+              </p>
+            </div>
+
+            <div className="surface-card rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <ComplaintsTable
+                complaints={completedComplaints}
+                onVerify={handleVerify}
+                onAssign={openAssignmentModal}
+                onAudit={openAuditModal}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {/* 8. CITIZENS / USERS TAB */}
+        {activeSection === "users" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                <input
+                  type="text"
+                  placeholder="Search citizens by name, email, or city..."
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  className="input-field pl-9 py-2 text-xs w-full"
+                />
+              </div>
+
+              <select
+                value={userRoleFilter}
+                onChange={(e) => setUserRoleFilter(e.target.value)}
+                className="input-field py-2 text-xs sm:w-48"
+              >
+                <option value="all">All Roles</option>
+                <option value="citizen">Citizens</option>
+                <option value="worker">Workers</option>
+                <option value="admin">Admins</option>
+              </select>
+            </div>
+
+            <div className="surface-card rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[700px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-600">
+                      <th className="p-3">User</th>
+                      <th className="p-3">Email</th>
+                      <th className="p-3">Role</th>
+                      <th className="p-3">Location</th>
+                      <th className="p-3">UID</th>
+                      <th className="p-3 text-right">Joined</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredUsers.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-8 text-center text-slate-500">
+                          No users found matching search.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredUsers.map((u) => (
+                        <tr key={u.uid || u._id} className="hover:bg-slate-50">
+                          <td className="p-3 font-bold text-slate-900">{u.name || "Citizen"}</td>
+                          <td className="p-3 text-slate-600">{u.email}</td>
+                          <td className="p-3">
+                            <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                              {u.role || "citizen"}
+                            </span>
+                          </td>
+                          <td className="p-3 text-slate-600">{u.city || u.state || "—"}</td>
+                          <td className="p-3 font-mono text-[10px] text-slate-400 truncate max-w-[120px]">{u.uid}</td>
+                          <td className="p-3 text-right text-slate-400">
+                            {u.created_at ? new Date(u.created_at).toLocaleDateString() : "Active"}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        {/* 9. WORKERS TAB */}
+        {activeSection === "workers" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                <input
+                  type="text"
+                  placeholder="Search workers by name, duty, or jurisdiction..."
+                  value={workerSearch}
+                  onChange={(e) => setWorkerSearch(e.target.value)}
+                  className="input-field pl-9 py-2 text-xs w-full"
+                />
+              </div>
+
+              <select
+                value={workerStateFilter}
+                onChange={(e) => setWorkerStateFilter(e.target.value)}
+                className="input-field py-2 text-xs sm:w-48"
+              >
+                <option value="all">All States</option>
+                {stateOptions.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {filteredWorkers.map((w) => (
+                <div key={w.worker_uid || w._id} className="surface-card p-4 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-slate-900 text-sm">{w.name}</h3>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      w.available !== false ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"
+                    }`}>
+                      {w.available !== false ? "Available" : "Off Duty"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-blue-700 font-semibold">{w.department || "Public Works"}</p>
+                  <p className="text-xs text-slate-500">{w.email}</p>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                    <span className="flex items-center gap-1">
+                      <MapPin size={12} className="text-slate-400" /> {w.city || w.ward || "—"}, {w.state || ""}
+                    </span>
+                    <span className="font-bold text-slate-800">Active Tasks: {w.active_tasks || 0}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
+
+        {/* 10. DEPARTMENTS TAB */}
+        {activeSection === "departments" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="surface-card p-5 rounded-2xl border border-slate-200 bg-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Official Municipal & State Departments</h2>
+                <p className="text-xs text-slate-500">Authoritative roster of 35 civic departments with predefined complaint types.</p>
+              </div>
+
+              {/* Add Custom Dept */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="New department name..."
+                  value={newDepartment}
+                  onChange={(e) => setNewDepartment(e.target.value)}
+                  className="input-field py-1.5 text-xs w-48"
+                />
+                <button
+                  type="button"
+                  onClick={addDepartment}
+                  className="btn-primary px-3 py-1.5 text-xs font-bold"
                 >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-2 flex flex-wrap items-center gap-2">
-                        <span className={`rounded px-2 py-0.5 text-[10px] font-black uppercase ${
-                          fb.solved ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
-                        }`}>
-                          {fb.solved ? "Resolved" : "Issue Reported"}
-                        </span>
-                        <span className="flex items-center gap-0.5 text-amber-600">
-                          {[1, 2, 3, 4, 5].map((n) => (
-                            <Star key={n} size={12} className={n <= (fb.rating || 0) ? "fill-amber-500" : "text-slate-300"} />
-                          ))}
-                        </span>
-                        {fb.admin_reviewed && (
-                          <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">Reviewed</span>
-                        )}
-                      </div>
-                      <p className="text-sm text-black">{fb.comment || "No comment provided."}</p>
-                      <div className="mt-2 flex flex-wrap gap-3 text-[10px] text-slate-500">
-                        <span>Complaint: {fb.complaint_category || "—"}</span>
-                        <span>{fb.complaint_city || "—"}, {fb.complaint_state || "—"}</span>
-                        {fb.worker_name && <span>Worker: {fb.worker_name}</span>}
-                        {fb.timestamp && <span>{new Date(fb.timestamp).toLocaleString()}</span>}
-                      </div>
+                  Add Dept
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {DEPARTMENTS_CATALOG.map((dept) => (
+                <div key={dept.code} className="surface-card p-4 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-lg bg-emerald-50 text-emerald-800">
+                      <Building2 size={16} />
                     </div>
-                    <div className="flex shrink-0 gap-2">
-                      {fb.complaint_id && (
-                        <Link to={`/complaint/${fb.complaint_id}`} className="btn-secondary cursor-pointer px-3 py-1.5 text-[10px]">
-                          View
-                        </Link>
-                      )}
-                      {!fb.admin_reviewed && (
-                        <button
-                          type="button"
-                          onClick={() => markFeedbackReviewed(fb._id)}
-                          className="btn-primary cursor-pointer px-3 py-1.5 text-[10px]"
-                        >
-                          Mark Reviewed
-                        </button>
+                    <div>
+                      <h3 className="font-bold text-xs text-slate-900">{dept.name}</h3>
+                      <p className="text-[10px] text-slate-500">Code: {dept.code}</p>
+                    </div>
+                  </div>
+                  <div className="pt-2 border-t border-slate-100">
+                    <p className="text-[11px] font-semibold text-slate-600 mb-1">
+                      {dept.complaintTypes.length} Complaint Types (Includes &ldquo;Other&rdquo;)
+                    </p>
+                    <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
+                      {dept.complaintTypes.slice(0, 4).map((t) => (
+                        <span key={t.code || t.name} className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] text-slate-700">
+                          {t.name}
+                        </span>
+                      ))}
+                      {dept.complaintTypes.length > 4 && (
+                        <span className="text-[9px] text-slate-400">+{dept.complaintTypes.length - 4} more</span>
                       )}
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-          )}
-        </div>
+          </motion.div>
+        )}
 
-        {/* Active Processing Queue */}
-        <div ref={complaintsRef} className="surface-card overflow-hidden !p-0">
-          <div className="border-b border-slate-200 bg-blue-50 p-3 sm:p-4">
-            <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="text-sm font-black uppercase text-blue-900">Active Processing Queue</h3>
-                <p className="text-[10px] text-slate-600">Resolved complaints auto-removed · Urgent = Critical/High priority</p>
-              </div>
+        {/* 11. LOCATIONS TAB */}
+        {activeSection === "locations" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="surface-card p-5 rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <h2 className="text-base font-bold text-slate-900">Authoritative Pan-India Jurisdiction</h2>
+              <p className="text-xs text-slate-500">
+                All 36 Indian States and Union Territories with mapped districts.
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5">
-                <Search size={14} className="shrink-0 text-slate-500" />
-                <input
-                  type="text"
-                  placeholder="Search..."
-                  className="w-full bg-transparent text-xs outline-none"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
-              <select className="input-field min-h-[36px] cursor-pointer text-xs" value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}>
-                <option value="all">All States</option>
-                {stateOptions.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-              <select className="input-field min-h-[36px] cursor-pointer text-xs" value={regionFilter} onChange={(e) => setRegionFilter(e.target.value)}>
-                <option value="all">All Cities</option>
-                {cityOptions.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-              <select className="input-field min-h-[36px] cursor-pointer text-xs" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
-                <option value="all">All Priority</option>
-                <option value="critical">Critical (Urgent)</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-            </div>
-
-            <div className="mt-2 flex flex-wrap gap-1">
-              {["all", ...ADMIN_PROCESSING_STATUSES].map((status) => (
-                <button
-                  key={status}
-                  type="button"
-                  onClick={() => setFilter(status)}
-                  className={`cursor-pointer rounded-md px-2 py-1 text-[9px] font-bold uppercase ${
-                    filter === status ? "bg-blue-600 text-white" : "border border-slate-200 bg-white text-slate-600"
-                  }`}
-                >
-                  {status === "all" ? "All" : status.replace(/_/g, " ")}
-                </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-h-[500px] overflow-y-auto pr-1">
+              {Object.entries(INDIAN_STATES_WITH_DISTRICTS).map(([st, districts]) => (
+                <div key={st} className="surface-card p-3.5 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-xs text-slate-900 line-clamp-1">{st}</h3>
+                    <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[9px] font-bold text-blue-800">
+                      {districts.length} Dist.
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 line-clamp-3">
+                    {districts.join(", ")}
+                  </div>
+                </div>
               ))}
             </div>
-          </div>
+          </motion.div>
+        )}
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[800px] text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-600">
-                  <th className="p-3">ID</th>
-                  <th className="p-3">Category</th>
-                  <th className="p-3">Location</th>
-                  <th className="p-3">Priority</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3">Worker</th>
-                  <th className="p-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {sortedFilteredComplaints.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="p-8 text-center text-sm text-slate-500">
-                      No active complaints. Resolved issues are cleared automatically.
-                    </td>
-                  </tr>
-                ) : (
-                  sortedFilteredComplaints.map((c) => (
-                    <tr key={c._id} className="hover:bg-blue-50/50">
-                      <td className="p-3 font-mono text-[10px] font-bold">#{String(c._id).slice(-6).toUpperCase()}</td>
-                      <td className="p-3">
-                        <p className="font-semibold text-black">{c.category}</p>
-                        {c.custom_department && (
-                          <p className="text-[10px] text-indigo-700 font-medium truncate max-w-[160px]">Custom: {c.custom_department}</p>
-                        )}
-                        {c.department && c.category === "Other" && (
-                          <p className="text-[9px] text-green-800 font-bold uppercase">→ {c.department}</p>
-                        )}
-                        {c.sla_deadline && new Date(c.sla_deadline) < new Date() && (
-                          <span className="mt-0.5 inline-block rounded bg-red-100 px-1.5 py-0.5 text-[9px] font-bold text-red-800">URGENT · SLA Overdue</span>
-                        )}
-                      </td>
-                      <td className="p-3 max-w-[180px]">
-                        <p className="truncate font-medium text-slate-800">{c.address || "—"}</p>
-                        <p className="truncate text-[10px] text-slate-500">{[c.village, c.city, c.state].filter(Boolean).join(", ")}</p>
-                      </td>
-                      <td className="p-3">
-                        {c.priority_level ? <PriorityBadge priority={c.priority_level} /> : "—"}
-                      </td>
-                      <td className="p-3">
-                        <Badge variant={c.status === "REOPENED" ? "danger" : c.status === "WORKER_COMPLETED" ? "success" : "primary"}>
-                          {String(c.status).replace(/_/g, " ")}
-                        </Badge>
-                      </td>
-                      <td className="p-3 text-[10px]">
-                        {c.worker_uid ? `Unit #${String(c.worker_uid).slice(-4).toUpperCase()}` : <span className="italic text-slate-400">Unassigned</span>}
-                      </td>
-                      <td className="p-3">
-                        <div className="flex flex-wrap justify-end gap-1">
-                          {c.status === "PENDING_ADMIN_VERIFY" && (
-                            <button type="button" onClick={() => handleVerify(c._id)} className="btn-primary cursor-pointer !px-2 !py-1 text-[9px]">Verify</button>
-                          )}
-                          {c.status === "VERIFIED" && (
-                            <button type="button" onClick={() => openAssignmentModal(c)} className="btn-primary cursor-pointer !px-2 !py-1 text-[9px]">Audit / Assign</button>
-                          )}
-                          {(c.status === "REOPENED" || c.status === "ESCALATED") && (
-                            <button type="button" onClick={() => openAssignmentModal(c)} className="btn-primary cursor-pointer !px-2 !py-1 text-[9px]">Audit / Reassign</button>
-                          )}
-                          {c.status === "WORKER_COMPLETED" && (
-                            <button type="button" onClick={() => openAuditModal(c)} className="btn-primary cursor-pointer !px-2 !py-1 text-[9px]">Audit Resolution</button>
-                          )}
-                          <Link to={`/complaint/${c._id}`} className="btn-secondary cursor-pointer !px-2 !py-1 text-[9px]">View</Link>
-                        </div>
-                      </td>
+        {/* 12. WEBSITE ISSUES (TECHNICAL BUGS) TAB */}
+        {activeSection === "website-issues" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Reported Website & Technical Issues</h2>
+                <p className="text-xs text-slate-500">
+                  Separated from public complaints. These are bug reports submitted by citizens experiencing portal glitches.
+                </p>
+              </div>
+
+              <select
+                value={issueStatusFilter}
+                onChange={(e) => setIssueStatusFilter(e.target.value)}
+                className="input-field py-1.5 text-xs sm:w-44"
+              >
+                <option value="all">All Issue Statuses</option>
+                <option value="OPEN">Open</option>
+                <option value="INVESTIGATING">Investigating</option>
+                <option value="RESOLVED">Resolved</option>
+                <option value="CLOSED">Closed</option>
+              </select>
+            </div>
+
+            <div className="surface-card rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[750px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-600">
+                      <th className="p-3">User</th>
+                      <th className="p-3">Type</th>
+                      <th className="p-3">Page URL</th>
+                      <th className="p-3">Description</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3 text-right">Actions</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredWebsiteIssues.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-8 text-center text-slate-500">
+                          No website technical issues reported.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredWebsiteIssues.map((issue) => (
+                        <tr key={issue.issue_id || issue._id} className="hover:bg-slate-50">
+                          <td className="p-3 font-semibold text-slate-900">{issue.user_email || "Anonymous"}</td>
+                          <td className="p-3">
+                            <span className="rounded bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800 border border-rose-200">
+                              {issue.issue_type}
+                            </span>
+                          </td>
+                          <td className="p-3 font-mono text-[10px] text-slate-500">{issue.page_url || "/"}</td>
+                          <td className="p-3 text-slate-700 max-w-[250px] truncate">{issue.description}</td>
+                          <td className="p-3">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              issue.status === "RESOLVED"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : issue.status === "INVESTIGATING"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-red-100 text-red-800"
+                            }`}>
+                              {issue.status}
+                            </span>
+                          </td>
+                          <td className="p-3 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {issue.status !== "INVESTIGATING" && (
+                                <button
+                                  type="button"
+                                  onClick={() => updateWebsiteIssueStatus(issue.issue_id || issue._id, "INVESTIGATING")}
+                                  className="btn-secondary px-2 py-1 text-[10px]"
+                                >
+                                  Investigate
+                                </button>
+                              )}
+                              {issue.status !== "RESOLVED" && (
+                                <button
+                                  type="button"
+                                  onClick={() => updateWebsiteIssueStatus(issue.issue_id || issue._id, "RESOLVED")}
+                                  className="btn-primary bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[10px]"
+                                >
+                                  Resolve
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </motion.div>
+        )}
 
-      {/* Comparison Audit Modal */}
+        {/* 13. FEEDBACK TAB */}
+        {activeSection === "feedback" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="surface-card p-5 rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <h2 className="text-base font-bold text-slate-900">Citizen Satisfaction Feedback</h2>
+              <p className="text-xs text-slate-500">Real-time ratings submitted by citizens after complaint resolution.</p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {feedbackList.map((f) => (
+                <div key={f._id} className="surface-card p-4 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <Star
+                          key={s}
+                          size={14}
+                          className={s <= f.rating ? "fill-amber-400 text-amber-400" : "text-slate-200"}
+                        />
+                      ))}
+                    </div>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      f.solved ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+                    }`}>
+                      {f.solved ? "Issue Solved" : "Unresolved Issue"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-700 italic">&ldquo;{f.comment}&rdquo;</p>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>ID: {f.complaint_id?.slice(-6) || "—"}</span>
+                    {f.reviewed ? (
+                      <span className="text-emerald-700 font-bold">✓ Reviewed</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => markFeedbackReviewed(f._id)}
+                        className="text-blue-700 font-bold hover:underline"
+                      >
+                        Mark Reviewed
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
+
+        {/* 14. PROFILE TAB */}
+        {activeSection === "profile" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="surface-card p-6 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-6 max-w-2xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                <div className="flex items-center gap-4">
+                  <div className="h-16 w-16 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-black text-2xl shadow-inner">
+                    {adminProfileForm.name?.[0]?.toUpperCase() || user?.name?.[0]?.toUpperCase() || "A"}
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">{adminProfileForm.name || user?.name || "Administrator"}</h2>
+                    <p className="text-xs text-slate-500">{user?.email}</p>
+                    <span className="inline-block mt-1 rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                      System Administrator &bull; Full Authority
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSaveAdminProfile}
+                  disabled={adminProfileSaving}
+                  className="btn-primary flex items-center gap-1.5 px-4 py-2 text-xs font-bold"
+                >
+                  <Save size={14} />
+                  {adminProfileSaving ? "Saving..." : "Save Admin Profile"}
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveAdminProfile} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Administrator Name</label>
+                    <input
+                      type="text"
+                      value={adminProfileForm.name}
+                      onChange={(e) => setAdminProfileForm({ ...adminProfileForm, name: e.target.value })}
+                      className="input-field text-xs w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Official Email (Read Only)</label>
+                    <input
+                      type="email"
+                      value={user?.email || ""}
+                      disabled
+                      className="input-field text-xs w-full bg-slate-100 text-slate-500 cursor-not-allowed"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Official Contact Phone</label>
+                    <input
+                      type="tel"
+                      value={adminProfileForm.phone}
+                      onChange={(e) => setAdminProfileForm({ ...adminProfileForm, phone: e.target.value })}
+                      placeholder="e.g. +91 9876543210"
+                      className="input-field text-xs w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-600 mb-1">Account Role</label>
+                    <input
+                      type="text"
+                      value="System Administrator (Superuser)"
+                      disabled
+                      className="input-field text-xs w-full bg-slate-100 text-slate-500 cursor-not-allowed font-semibold"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={adminProfileSaving}
+                    className="btn-primary flex items-center gap-1.5 px-6 py-2.5 text-xs font-bold shadow"
+                  >
+                    <Save size={14} />
+                    {adminProfileSaving ? "Saving..." : "Save Admin Profile"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </motion.div>
+        )}
+
+        {/* 15. SETTINGS (SLA CONFIG & THEME) TAB */}
+        {activeSection === "settings" && (
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            {/* Theme Preferences */}
+            <div className="surface-card p-6 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-4 max-w-2xl">
+              <div className="border-b border-slate-100 pb-3">
+                <h2 className="text-base font-bold text-slate-900">Portal & Appearance Preferences</h2>
+                <p className="text-xs text-slate-500">
+                  Select your administration theme.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">Interface Theme</h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Choose between bright clean Light Mode (default) or high-contrast Dark Mode.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 max-w-sm">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleAdminTheme("light")}
+                    className={`flex items-center justify-center gap-2 p-3 rounded-xl border font-bold text-xs transition ${
+                      activeTheme === "light"
+                        ? "border-blue-600 bg-blue-50 text-blue-900 ring-2 ring-blue-500/20"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Sun size={16} className={activeTheme === "light" ? "text-amber-500 fill-amber-500" : "text-slate-400"} />
+                    Light Mode
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleAdminTheme("dark")}
+                    className={`flex items-center justify-center gap-2 p-3 rounded-xl border font-bold text-xs transition ${
+                      activeTheme === "dark"
+                        ? "border-indigo-600 bg-slate-900 text-white ring-2 ring-indigo-500/20"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Moon size={16} className={activeTheme === "dark" ? "text-indigo-400 fill-indigo-400" : "text-slate-400"} />
+                    Dark Mode
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* SLA Configuration */}
+            <div className="surface-card p-6 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-4 max-w-2xl">
+              <div className="border-b border-slate-100 pb-3">
+                <h2 className="text-base font-bold text-slate-900">Service Level Agreement (SLA) Hours</h2>
+                <p className="text-xs text-slate-500">
+                  Maximum resolution window permitted for each priority level before escalation.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-red-700 mb-1">Critical Priority (Hours)</label>
+                  <input
+                    type="number"
+                    value={slaConfig.Critical}
+                    onChange={(e) => setSlaConfig({ ...slaConfig, Critical: parseInt(e.target.value) || 2 })}
+                    className="input-field text-sm w-full"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-amber-700 mb-1">High Priority (Hours)</label>
+                  <input
+                    type="number"
+                    value={slaConfig.High}
+                    onChange={(e) => setSlaConfig({ ...slaConfig, High: parseInt(e.target.value) || 6 })}
+                    className="input-field text-sm w-full"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-blue-700 mb-1">Medium Priority (Hours)</label>
+                  <input
+                    type="number"
+                    value={slaConfig.Medium}
+                    onChange={(e) => setSlaConfig({ ...slaConfig, Medium: parseInt(e.target.value) || 24 })}
+                    className="input-field text-sm w-full"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-700 mb-1">Low Priority (Hours)</label>
+                  <input
+                    type="number"
+                    value={slaConfig.Low}
+                    onChange={(e) => setSlaConfig({ ...slaConfig, Low: parseInt(e.target.value) || 72 })}
+                    className="input-field text-sm w-full"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={saveSlaConfig}
+                className="btn-primary px-6 py-2 text-xs font-bold"
+              >
+                Save SLA Thresholds
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </div>
+
+      {/* ASSIGNMENT MODAL */}
       <AnimatePresence>
-      {selectedAudit && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-6 backdrop-blur-sm">
-           <motion.div 
-             initial={{ scale: 0.95, opacity: 0 }}
-             animate={{ scale: 1, opacity: 1 }}
-             exit={{ scale: 0.95, opacity: 0 }}
-             className="w-full max-w-5xl overflow-hidden rounded-[32px] border border-slate-200 bg-white shadow-premium"
-           >
-              <div className="flex max-h-[85vh] min-h-[520px] flex-col overflow-y-auto lg:h-[600px] lg:flex-row">
-                 {/* Visual Evidence Section */}
-                 <div className="relative w-full bg-slate-50 lg:w-1/2">
-                    <div className="h-full flex flex-col">
-                       {/* Top - Citizen Proof */}
-                       <div className="flex-1 relative group">
-                          {selectedAudit.proof_image_url ? (
-                          <img src={selectedAudit.proof_image_url} alt="Original" className="w-full h-full object-cover opacity-80" />
-                          ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-slate-100 text-[10px] font-bold uppercase text-red-700">No citizen image</div>
-                          )}
-                          <div className="absolute top-8 left-8">
-                             <Badge variant="primary" className="!border-blue-300 !bg-blue-100 !px-4 !py-2 !text-blue-900 shadow-md">Original Citizen Intake</Badge>
+        {showAssignmentModal && selectedComplaint && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Assign Eligible Field Worker</h3>
+                  <p className="text-xs text-slate-500">
+                    Jurisdiction Check: {selectedComplaint.district || selectedComplaint.city}, {selectedComplaint.state}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAssignmentModal(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {eligibleLoading ? (
+                <div className="py-12 text-center text-slate-500">
+                  <Loader2 className="mx-auto animate-spin mb-2" size={24} />
+                  Auditing eligible workers in same district and department...
+                </div>
+              ) : eligibleWorkers.length === 0 ? (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900 space-y-2">
+                  <div className="flex items-center gap-2 font-bold">
+                    <AlertTriangle className="text-rose-600" size={16} />
+                    <span>No eligible worker found for this complaint jurisdiction.</span>
+                  </div>
+                  <p>
+                    Workers must match the complaint&apos;s state ({selectedComplaint.state}), district ({selectedComplaint.district || selectedComplaint.city}), and department.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold text-slate-700">
+                    {eligibleWorkers.length} worker(s) verified in same district & department:
+                  </p>
+                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                    {eligibleWorkers.map((w) => {
+                      const isChosen = (selectedWorker?.worker_uid || selectedWorker?._id) === (w.worker_uid || w._id);
+                      return (
+                        <div
+                          key={w.worker_uid || w._id}
+                          onClick={() => setSelectedWorker(w)}
+                          className={`p-3 rounded-xl border cursor-pointer transition flex items-center justify-between ${
+                            isChosen
+                              ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600"
+                              : "border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          <div>
+                            <p className="text-xs font-bold text-slate-900">{w.name}</p>
+                            <p className="text-[11px] text-slate-500">{w.department} &bull; {w.email}</p>
+                            <p className="text-[10px] text-slate-400">{w.city || w.ward}, {w.state}</p>
                           </div>
-                          <div className="absolute inset-0 flex items-center justify-center bg-white/85 opacity-0 transition-opacity group-hover:opacity-100">
-                             <p className="text-[10px] font-black uppercase tracking-widest text-black">Site condition during submission</p>
-                          </div>
-                       </div>
-                       
-                       {/* Bottom - Worker Proof */}
-                       <div className="flex-1 relative group border-t border-white/10">
-                          {selectedAudit.worker_proof_image_url ? (
-                          <img
-                            src={selectedAudit.worker_proof_image_url}
-                            alt="Resolved"
-                            className="w-full h-full object-cover"
-                          />
-                          ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-slate-100 text-[10px] font-bold uppercase text-green-800">No worker proof yet</div>
-                          )}
-                          <div className="absolute top-8 left-8">
-                             <Badge variant="success" className="!border-green-300 !bg-green-100 !px-4 !py-2 !text-green-900 shadow-md">Field Resolution Proof</Badge>
-                          </div>
-                          <div className="absolute inset-x-0 bottom-8 px-8 flex justify-between items-end">
-                             <div className="rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-md backdrop-blur-sm">
-                                <p className="text-[9px] font-black uppercase tracking-[0.2em] text-black">Sensor Authenticity</p>
-                                <div className="mt-1 flex items-center gap-3 text-[10px] font-bold text-green-800">
-                                   <span className="flex items-center gap-1.5"><CheckCircle size={14} className="text-success"/> GPS Locked</span>
-                                   <span>
-                                     {selectedAudit.worker_gps_lat?.toFixed(4)}, {selectedAudit.worker_gps_long?.toFixed(4)}
-                                   </span>
-                                </div>
-                             </div>
-                          </div>
-                       </div>
-                    </div>
-                 </div>
-
-                 {/* Audit Control Section */}
-                 <div className="flex w-full flex-col p-6 sm:p-8 lg:w-1/2 lg:p-12">
-                    <div className="flex justify-between items-start mb-10">
-                       <div>
-                          <h2 className="text-3xl font-black text-secondary tracking-tight">Final Resolution Review</h2>
-                          <p className="text-[10px] text-muted font-bold tracking-[0.2em] uppercase mt-2">Administrative Verification</p>
-                       </div>
-                       <button
-                         onClick={() => {
-                           setSelectedAudit(null);
-                           setAdminResponseToWorker("");
-                           setAdminResponseToCitizen("");
-                           setAdminResponseImageUrl("");
-                         }}
-                         className="w-12 h-12 rounded-2xl bg-slate-50 text-muted flex items-center justify-center hover:bg-red-50 hover:text-danger transition-all"
-                       >
-                          <X size={24} />
-                       </button>
-                    </div>
-
-                    <div className="flex-1 space-y-8 overflow-y-auto pr-4 no-scrollbar">
-                       <Card className="!p-6 bg-slate-50/50 border-0 shadow-inner">
-                          <p className="text-[10px] font-black text-muted uppercase tracking-widest mb-3">Case Details</p>
-                          <div className="space-y-2 text-[10px] font-bold uppercase tracking-widest text-secondary/70">
-                            <p>Citizen: {selectedAudit.citizen_name || "Citizen"} ({selectedAudit.citizen_email || "email unavailable"})</p>
-                            <p>Worker UID: {selectedAudit.worker_uid || "Not assigned"}</p>
-                            <p>Location: {selectedAudit.state || "-"}, {selectedAudit.city || "-"}, {selectedAudit.ward || "-"}</p>
-                          </div>
-                        </Card>
-
-                        <Card className="!p-6 bg-slate-50/50 border-0 shadow-inner">
-                          <p className="text-[10px] font-black text-muted uppercase tracking-widest mb-2">Worker Resolution Note</p>
-                          <p className="text-xs font-bold italic leading-relaxed text-secondary/70">
-                             "{selectedAudit.worker_note || "No notes provided by unit."}"
-                          </p>
-                       </Card>
-
-                       <div className="space-y-4">
-                          <label className="block text-[10px] font-black uppercase tracking-widest text-muted ml-1">Admin Response To Worker</label>
-                          <textarea 
-                            className="input-field min-h-[120px]"
-                            placeholder="Write instructions/remarks for worker (used when reopening)."
-                            value={adminResponseToWorker}
-                            onChange={(e) => setAdminResponseToWorker(e.target.value)}
-                          />
-
-                          <label className="block text-[10px] font-black uppercase tracking-widest text-muted ml-1">Admin Response To Citizen</label>
-                          <textarea
-                            className="input-field min-h-[100px]"
-                            placeholder="Write final response message for citizen."
-                            value={adminResponseToCitizen}
-                            onChange={(e) => setAdminResponseToCitizen(e.target.value)}
-                          />
-
-                          <div className="space-y-3">
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-muted ml-1">
-                              Resolution Photo (Citizen Response)
-                            </label>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="w-full text-[10px] text-muted"
-                              onChange={handleAdminResponsePhotoChange}
-                            />
-                            {adminResponseImageUrl && (
-                              <img
-                                src={adminResponseImageUrl}
-                                alt="Admin response preview"
-                                className="w-full max-h-48 object-cover rounded-2xl border border-slate-100"
-                              />
+                          <div className="text-right">
+                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                              Active Tasks: {w.active_tasks || 0}
+                            </span>
+                            {w.distance_km !== undefined && (
+                              <p className="text-[10px] text-blue-700 font-bold mt-1">
+                                {w.distance_km} km away
+                              </p>
                             )}
                           </div>
-                       </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-                       <div className="bg-amber-50 rounded-2xl p-4 flex gap-3 border border-amber-100">
-                           <AlertCircle className="text-warning mt-0.5 flex-shrink-0" size={18} />
-                           <div className="space-y-1">
-                             <p className="text-[10px] text-amber-800 font-bold uppercase tracking-widest leading-relaxed italic">
-                                Warning: Confirming closure will mark this complaint as RESOLVED.
-                             </p>
-                             <p className="text-[10px] text-slate-600 leading-relaxed">
-                                Worker proof image will be automatically sent to the citizen as resolution evidence. Upload a photo above to override it.
-                             </p>
-                             <p className="text-[10px] text-slate-600 leading-relaxed">
-                                All notifications for this complaint will be cleared from all dashboards upon resolution.
-                             </p>
-                           </div>
-                       </div>
-                    </div>
-
-                     <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <button 
-                          onClick={() => handleAuditSolution(selectedAudit._id, false)}
-                          className="btn-secondary !bg-red-50 !text-danger !border-red-100 hover:!bg-red-100 transition-all shadow-sm"
-                        >
-                           Reject and Reopen
-                        </button>
-                        <button 
-                          onClick={() => handleAuditSolution(selectedAudit._id, true)}
-                          className="btn-primary !bg-success shadow-green-100"
-                        >
-                           Verify Resolution
-                        </button>
-                     </div>
-                 </div>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAssignmentModal(false)}
+                  className="btn-secondary px-4 py-2 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedWorker}
+                  onClick={() => handleAssignWorker(selectedComplaint._id, selectedWorker.worker_uid || selectedWorker._id)}
+                  className="btn-primary px-6 py-2 text-xs font-bold disabled:opacity-50"
+                >
+                  Confirm Assignment
+                </button>
               </div>
-           </motion.div>
-        </div>
-      )}
-      </AnimatePresence>
-
-      {/* Worker Assignment & Automated Audit Modal */}
-      <AnimatePresence>
-      {showAssignmentModal && selectedComplaint && (
-         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 sm:p-6 backdrop-blur-sm">
-            <motion.div 
-               initial={{ opacity: 0, scale: 0.96, y: 30 }}
-               animate={{ opacity: 1, scale: 1, y: 0 }}
-               exit={{ opacity: 0, scale: 0.96, y: 30 }}
-               className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-[32px] border border-slate-200 bg-white shadow-2xl"
-            >
-               <div className="p-6 sm:p-10 space-y-6">
-                  {/* Modal Header */}
-                  <div className="flex justify-between items-start border-b border-slate-100 pb-5">
-                     <div>
-                        <div className="flex items-center gap-2">
-                           <ShieldCheck className="text-blue-600" size={24} />
-                           <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-black">
-                              Complaint Assignment &amp; Audit
-                           </h2>
-                        </div>
-                        <p className="text-[11px] font-bold tracking-widest uppercase text-slate-500 mt-1">
-                           Strict Routing: State → District → Department → Availability → Nearest GPS Distance
-                        </p>
-                     </div>
-                     <button
-                       type="button"
-                       onClick={() => {
-                         setShowAssignmentModal(false);
-                         setSelectedComplaint(null);
-                         setSelectedWorker(null);
-                         setAssignmentAudit(null);
-                       }}
-                       className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-red-50 hover:text-red-500 transition-all"
-                     >
-                        <X size={20} />
-                     </button>
-                  </div>
-
-                  {/* Body Content Grid */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                     
-                     {/* Left: Complaint Details Card (5 cols) */}
-                     <div className="lg:col-span-5 space-y-4">
-                        <div className="p-5 bg-slate-50 rounded-3xl border border-slate-200/70 space-y-4">
-                           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Complaint Intake</span>
-                              <span className="font-mono text-[11px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-100">
-                                 #{String(selectedComplaint._id).slice(-6).toUpperCase()}
-                              </span>
-                           </div>
-
-                           <div className="space-y-3 text-xs">
-                              <div>
-                                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Category &amp; Department</p>
-                                 <p className="font-black text-slate-900 mt-0.5 text-sm">{selectedComplaint.category}</p>
-                                 <p className="text-[11px] font-semibold text-green-700 mt-0.5">
-                                    Target Dept: {selectedComplaint.department || "Municipal Operations"}
-                                 </p>
-                                 {selectedComplaint.custom_department && (
-                                    <p className="text-[10px] font-medium text-indigo-600">
-                                       Custom Spec: {selectedComplaint.custom_department}
-                                    </p>
-                                 )}
-                              </div>
-
-                              <div className="border-t border-slate-200 pt-2.5">
-                                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Jurisdiction / Location</p>
-                                 <p className="font-bold text-slate-800 mt-0.5">{selectedComplaint.address || "Address not provided"}</p>
-                                 <div className="flex flex-wrap gap-2 mt-2">
-                                    <span className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-700">
-                                       District: <strong className="text-black">{selectedComplaint.city || selectedComplaint.district || "—"}</strong>
-                                    </span>
-                                    <span className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-700">
-                                       State: <strong className="text-black">{selectedComplaint.state || "—"}</strong>
-                                    </span>
-                                 </div>
-                              </div>
-
-                              <div className="border-t border-slate-200 pt-2.5">
-                                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Complaint GPS Coordinates</p>
-                                 {selectedComplaint.gps_lat && selectedComplaint.gps_long ? (
-                                    <div className="mt-1 flex items-center gap-2 rounded-xl bg-green-50 border border-green-200 p-2 text-[11px] font-mono text-green-900 font-bold">
-                                       <MapPin size={14} className="text-green-600 shrink-0" />
-                                       <span>{Number(selectedComplaint.gps_lat).toFixed(6)}, {Number(selectedComplaint.gps_long).toFixed(6)}</span>
-                                    </div>
-                                 ) : (
-                                    <div className="mt-1 flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 p-2 text-[10px] text-amber-900 font-medium">
-                                       <AlertCircle size={14} className="text-amber-600 shrink-0" />
-                                       <span>Missing GPS Coordinates</span>
-                                    </div>
-                                 )}
-                              </div>
-
-                              <div className="border-t border-slate-200 pt-2.5">
-                                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Priority &amp; Severity</p>
-                                 <div className="mt-1 flex items-center gap-2">
-                                    <PriorityBadge priority={selectedComplaint.priority_level || "Medium"} />
-                                    <span className="text-[10px] font-bold uppercase text-slate-500">
-                                       Status: {selectedComplaint.status?.replace(/_/g, " ")}
-                                    </span>
-                                 </div>
-                              </div>
-                           </div>
-                        </div>
-                     </div>
-
-                     {/* Right: Automated Audit Verification & Eligible Worker Selection (7 cols) */}
-                     <div className="lg:col-span-7 space-y-4">
-                        
-                        {/* Audit Status Bar */}
-                        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-                           <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                 <Activity size={18} className="text-blue-600" />
-                                 <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                                    Automated Assignment Audit Result
-                                 </h4>
-                              </div>
-                              <span className={`rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wider ${
-                                 eligibleLoading
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : assignmentAudit?.audit_passed
-                                    ? 'bg-green-100 text-green-900'
-                                    : 'bg-red-100 text-red-900'
-                              }`}>
-                                 {eligibleLoading ? 'Auditing…' : assignmentAudit?.audit_passed ? 'Audit Passed' : 'Audit Failed'}
-                              </span>
-                           </div>
-
-                           {/* Audit Loading */}
-                           {eligibleLoading && (
-                              <div className="py-8 text-center space-y-2">
-                                 <Loader2 size={28} className="mx-auto animate-spin text-blue-600" />
-                                 <p className="text-xs font-bold text-slate-600">
-                                    Auditing State → District → Department → Availability → GPS Distance…
-                                 </p>
-                              </div>
-                           )}
-
-                           {/* Audit Success: Nearest Eligible Worker Found */}
-                           {!eligibleLoading && assignmentAudit?.audit_passed && selectedWorker && (
-                              <div className="space-y-4 pt-1">
-                                 <div className="rounded-2xl border-2 border-green-500 bg-green-50/40 p-4 space-y-3">
-                                    <div className="flex items-center justify-between">
-                                       <span className="inline-flex items-center gap-1 rounded-full bg-green-600 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow-sm">
-                                          <CheckCircle size={12} /> Eligible Worker Found (Nearest)
-                                       </span>
-                                       <span className="text-xs font-black text-green-900 bg-green-200/80 px-2.5 py-1 rounded-lg">
-                                          {selectedWorker.distance_km !== undefined ? `${selectedWorker.distance_km} km away` : 'Nearby'}
-                                       </span>
-                                    </div>
-
-                                    <div className="grid grid-cols-2 gap-3 text-xs pt-1">
-                                       <div>
-                                          <p className="text-[10px] font-bold uppercase text-slate-500">Worker Name</p>
-                                          <p className="text-sm font-black text-slate-900">{selectedWorker.name}</p>
-                                          <p className="text-[10px] text-slate-500">{selectedWorker.email}</p>
-                                       </div>
-                                       <div>
-                                          <p className="text-[10px] font-bold uppercase text-slate-500">Department</p>
-                                          <span className="inline-block rounded bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-700 mt-0.5">
-                                             {selectedWorker.department || "Public Works"}
-                                          </span>
-                                       </div>
-                                       <div>
-                                          <p className="text-[10px] font-bold uppercase text-slate-500">State &amp; District</p>
-                                          <p className="font-bold text-slate-800">
-                                             {selectedWorker.district || selectedWorker.city}, {selectedWorker.state}
-                                          </p>
-                                       </div>
-                                       <div>
-                                          <p className="text-[10px] font-bold uppercase text-slate-500">Availability &amp; Workload</p>
-                                          <p className="font-bold text-green-700">
-                                             Available · {selectedWorker.active_tasks || 0} active task(s)
-                                          </p>
-                                       </div>
-                                    </div>
-
-                                    {/* GPS Coordinates Comparison */}
-                                    <div className="rounded-xl bg-white border border-green-200 p-2.5 text-[10px] font-mono grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700">
-                                       <div>
-                                          <span className="font-bold text-slate-500">Worker GPS: </span>
-                                          {selectedWorker.latitude ? `${Number(selectedWorker.latitude).toFixed(4)}, ${Number(selectedWorker.longitude).toFixed(4)}` : "—"}
-                                       </div>
-                                       <div>
-                                          <span className="font-bold text-slate-500">Complaint GPS: </span>
-                                          {selectedComplaint.gps_lat ? `${Number(selectedComplaint.gps_lat).toFixed(4)}, ${Number(selectedComplaint.gps_long).toFixed(4)}` : "—"}
-                                       </div>
-                                    </div>
-                                 </div>
-
-                                 {/* If multiple eligible workers in the same district, show alternative candidates */}
-                                 {eligibleWorkers.length > 1 && (
-                                    <div className="space-y-2">
-                                       <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                                          Other Verified Workers in Same District ({eligibleWorkers.length})
-                                       </p>
-                                       <div className="grid gap-2 max-h-36 overflow-y-auto pr-1">
-                                          {eligibleWorkers.map((w) => (
-                                             <button
-                                                key={w.worker_uid || w._id}
-                                                type="button"
-                                                onClick={() => setSelectedWorker(w)}
-                                                className={`flex items-center justify-between rounded-xl border p-2.5 text-left text-xs transition-all ${
-                                                   selectedWorker?.worker_uid === (w.worker_uid || w._id)
-                                                      ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600"
-                                                      : "border-slate-200 bg-white hover:border-slate-300"
-                                                }`}
-                                             >
-                                                <div>
-                                                   <span className="font-bold text-slate-900">{w.name}</span>
-                                                   <span className="text-[10px] text-slate-500 ml-2">({w.department})</span>
-                                                </div>
-                                                <div className="flex items-center gap-2">
-                                                   <span className="text-[10px] font-bold text-slate-600">{w.distance_km} km</span>
-                                                   <span className="text-[9px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
-                                                      Tasks: {w.active_tasks || 0}
-                                                   </span>
-                                                </div>
-                                             </button>
-                                          ))}
-                                       </div>
-                                    </div>
-                                 )}
-                              </div>
-                           )}
-
-                           {/* Audit Failure: No eligible worker */}
-                           {!eligibleLoading && (!assignmentAudit?.audit_passed || eligibleWorkers.length === 0) && (
-                              <div className="rounded-2xl border border-red-200 bg-red-50/70 p-5 space-y-3">
-                                 <div className="flex items-center gap-2 text-red-900 font-bold">
-                                    <AlertCircle className="text-red-600 shrink-0" size={20} />
-                                    <span>No eligible worker found for this complaint.</span>
-                                 </div>
-                                 
-                                 <p className="text-xs text-red-800">
-                                    The complaint cannot be assigned because one or more mandatory conditions failed:
-                                 </p>
-
-                                 <ul className="space-y-1.5 text-xs text-red-700 pl-5 list-disc">
-                                    {(assignmentAudit?.failure_reasons || [
-                                       "No worker in the same district and state",
-                                       "No matching department worker available",
-                                       "Missing complaint or worker GPS coordinates"
-                                    ]).map((reason, idx) => (
-                                       <li key={idx} className="font-medium">{reason}</li>
-                                    ))}
-                                 </ul>
-
-                                 <p className="text-[11px] text-slate-600 pt-1 italic">
-                                    Assignments across different districts or unrelated departments are strictly prevented to eliminate wrong routing.
-                                 </p>
-                              </div>
-                           )}
-                        </div>
-                     </div>
-                  </div>
-
-                  {/* Actions Footer */}
-                  <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 border-t border-slate-100 pt-5">
-                     <button 
-                       type="button"
-                       onClick={() => {
-                         setShowAssignmentModal(false);
-                         setSelectedComplaint(null);
-                         setSelectedWorker(null);
-                         setAssignmentAudit(null);
-                       }}
-                       className="btn-secondary px-6 py-2.5 text-xs font-bold"
-                     >
-                        Cancel
-                     </button>
-                     <button 
-                       type="button"
-                       onClick={() => selectedWorker && handleAssignWorker(selectedComplaint._id, selectedWorker.worker_uid || selectedWorker._id)}
-                       disabled={!selectedWorker || !assignmentAudit?.audit_passed || eligibleLoading}
-                       className={`btn-primary px-8 py-2.5 text-xs font-black uppercase tracking-wider ${
-                          !selectedWorker || !assignmentAudit?.audit_passed
-                             ? 'opacity-50 cursor-not-allowed !bg-slate-400'
-                             : '!bg-green-600 hover:!bg-green-700 shadow-lg shadow-green-600/20'
-                       }`}
-                     >
-                        {eligibleLoading 
-                           ? 'Auditing Worker Rules…' 
-                           : selectedWorker 
-                           ? `Confirm Assignment to ${selectedWorker.name}` 
-                           : 'Assignment Blocked (No Eligible Worker)'}
-                     </button>
-                  </div>
-               </div>
             </motion.div>
-         </div>
-      )}
+          </div>
+        )}
       </AnimatePresence>
-      </div>
+
+      {/* AUDIT WORKER PROOF MODAL */}
+      <AnimatePresence>
+        {selectedAudit && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 className="text-base font-bold text-slate-900">Audit Field Resolution Proof</h3>
+                <button
+                  type="button"
+                  onClick={() => setSelectedAudit(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Photo Comparison */}
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span className="font-bold text-slate-500 block mb-1">Citizen Original Photo</span>
+                  {selectedAudit.proof_image_url ? (
+                    <img
+                      src={selectedAudit.proof_image_url}
+                      alt="Citizen Evidence"
+                      className="h-36 w-full rounded-lg object-cover border border-slate-200"
+                    />
+                  ) : (
+                    <div className="h-36 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400">
+                      No Photo
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <span className="font-bold text-emerald-700 block mb-1">Worker Fixed Photo</span>
+                  {selectedAudit.worker_proof_image_url ? (
+                    <img
+                      src={selectedAudit.worker_proof_image_url}
+                      alt="Worker Resolution"
+                      className="h-36 w-full rounded-lg object-cover border border-emerald-300"
+                    />
+                  ) : (
+                    <div className="h-36 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400">
+                      No Photo
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Worker Note */}
+              {selectedAudit.worker_note && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <span className="font-bold text-slate-700">Worker Field Notes:</span>
+                  <p className="mt-0.5 text-slate-600">{selectedAudit.worker_note}</p>
+                </div>
+              )}
+
+              {/* Authority Notes */}
+              <div className="space-y-3 pt-2">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Audit Note for Worker (Mandatory)
+                  </label>
+                  <textarea
+                    value={adminResponseToWorker}
+                    onChange={(e) => setAdminResponseToWorker(e.target.value)}
+                    rows={2}
+                    className="input-field text-xs w-full"
+                    placeholder="Enter audit review note..."
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Resolution Message for Citizen
+                  </label>
+                  <textarea
+                    value={adminResponseToCitizen}
+                    onChange={(e) => setAdminResponseToCitizen(e.target.value)}
+                    rows={2}
+                    className="input-field text-xs w-full"
+                    placeholder="Message displayed to citizen upon ticket completion..."
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => handleAuditSolution(selectedAudit._id, false)}
+                  className="btn-secondary text-rose-700 border-rose-200 hover:bg-rose-50 px-4 py-2 text-xs font-bold"
+                >
+                  Reject & Reopen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAuditSolution(selectedAudit._id, true)}
+                  className="btn-primary bg-emerald-600 hover:bg-emerald-700 px-6 py-2 text-xs font-bold"
+                >
+                  Approve & Resolve Ticket
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
+
+// Reusable Complaints Table for Admin Sections
+function ComplaintsTable({ complaints, onVerify, onAssign, onAudit }) {
+  if (complaints.length === 0) {
+    return (
+      <div className="p-8 text-center text-xs text-slate-500">
+        No complaints in this queue.
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-xs min-w-[850px]">
+        <thead>
+          <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-600">
+            <th className="p-3">ID</th>
+            <th className="p-3">Department & Type</th>
+            <th className="p-3">Location</th>
+            <th className="p-3">Priority</th>
+            <th className="p-3">Status</th>
+            <th className="p-3">Assigned Staff</th>
+            <th className="p-3 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {complaints.map((c) => {
+            const title = c.title || c.complaint_type || c.category || "Complaint";
+            const locationText = [c.district || c.city, c.state].filter(Boolean).join(", ");
+            return (
+              <tr key={c._id} className="hover:bg-slate-50">
+                <td className="p-3 font-mono text-[10px] text-slate-400">{c._id?.slice(-6)}</td>
+                <td className="p-3">
+                  <p className="font-bold text-slate-900 leading-snug line-clamp-1">{title}</p>
+                  <span className="text-[10px] text-slate-500">{c.category}</span>
+                </td>
+                <td className="p-3 text-slate-600">
+                  <span className="flex items-center gap-1">
+                    <MapPin size={11} className="text-slate-400" />
+                    {locationText || "—"}
+                  </span>
+                </td>
+                <td className="p-3">
+                  <PriorityBadge priority={c.priority_level} />
+                </td>
+                <td className="p-3">
+                  <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                    {String(c.status || "").replace(/_/g, " ")}
+                  </span>
+                </td>
+                <td className="p-3 text-slate-600">
+                  {c.assigned_worker_name || c.assigned_worker_id ? (
+                    <span className="font-medium text-slate-800">{c.assigned_worker_name || "Assigned"}</span>
+                  ) : (
+                    <span className="text-slate-400 italic">Unassigned</span>
+                  )}
+                </td>
+                <td className="p-3 text-right">
+                  <div className="flex items-center justify-end gap-1.5">
+                    {c.status === "PENDING_ADMIN_VERIFY" && (
+                      <button
+                        type="button"
+                        onClick={() => onVerify(c._id)}
+                        className="btn-primary bg-indigo-600 hover:bg-indigo-700 px-2.5 py-1 text-[10px] font-bold"
+                      >
+                        Verify
+                      </button>
+                    )}
+
+                    {["PENDING_ADMIN_VERIFY", "VERIFIED", "REOPENED"].includes(c.status) && (
+                      <button
+                        type="button"
+                        onClick={() => onAssign(c)}
+                        className="btn-primary bg-blue-600 hover:bg-blue-700 px-2.5 py-1 text-[10px] font-bold"
+                      >
+                        Assign
+                      </button>
+                    )}
+
+                    {c.status === "WORKER_COMPLETED" && (
+                      <button
+                        type="button"
+                        onClick={() => onAudit(c)}
+                        className="btn-primary bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[10px] font-bold"
+                      >
+                        Audit Proof
+                      </button>
+                    )}
+
+                    <Link
+                      to={`/complaint/${c._id}`}
+                      className="btn-secondary px-2 py-1 text-[10px] font-semibold"
+                    >
+                      Track
+                    </Link>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 export default AdminDashboard;

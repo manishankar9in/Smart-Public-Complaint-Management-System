@@ -3,7 +3,6 @@ import {
   createUserWithEmailAndPassword, 
   signInWithEmailAndPassword, 
   signOut, 
-  onAuthStateChanged,
   sendPasswordResetEmail
 } from "firebase/auth";
 import { api } from '../utils/api';

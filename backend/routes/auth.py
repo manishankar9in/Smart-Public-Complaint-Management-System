@@ -302,6 +302,15 @@ async def admin_login(data: AdminLoginRequest):
         )
 
 
+class AdminProfileUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+
+
+class AdminSettingsUpdate(BaseModel):
+    theme: Optional[str] = Field(default="light")
+
+
 @router.get("/admin-me")
 async def admin_me(admin_uid: str = Depends(get_admin_uid_from_token)):
     db = await get_database()
@@ -312,8 +321,48 @@ async def admin_me(admin_uid: str = Depends(get_admin_uid_from_token)):
         "firebase_uid": admin.get("firebase_uid"),
         "email": admin.get("email"),
         "name": admin.get("name", "Admin"),
+        "phone": admin.get("phone", ""),
         "role": "admin",
+        "settings": admin.get("settings", {"theme": "light"}),
     }
+
+
+@router.put("/admin-profile")
+async def update_admin_profile(
+    body: AdminProfileUpdate,
+    admin_uid: str = Depends(get_admin_uid_from_token),
+):
+    db = await get_database()
+    updates = {}
+    if body.name and body.name.strip():
+        updates["name"] = body.name.strip()
+    if body.phone is not None:
+        p = body.phone.strip()
+        if p and not p.replace("+", "").replace("-", "").isdigit():
+            raise HTTPException(status_code=400, detail="Invalid phone number format.")
+        updates["phone"] = p
+
+    if not updates:
+        return {"message": "No changes submitted"}
+
+    updates["updated_at"] = datetime.utcnow()
+    await db.admins.update_one({"firebase_uid": admin_uid}, {"$set": updates})
+    updated = await db.admins.find_one({"firebase_uid": admin_uid})
+    return _admin_profile(updated)
+
+
+@router.put("/admin-settings")
+async def update_admin_settings(
+    body: AdminSettingsUpdate,
+    admin_uid: str = Depends(get_admin_uid_from_token),
+):
+    db = await get_database()
+    theme = body.theme if body.theme in ["light", "dark"] else "light"
+    await db.admins.update_one(
+        {"firebase_uid": admin_uid},
+        {"$set": {"settings.theme": theme, "updated_at": datetime.utcnow()}},
+    )
+    return {"message": "Settings updated successfully", "settings": {"theme": theme}}
 
 
 @router.post("/create-admin")
@@ -515,6 +564,100 @@ async def verify_citizen_email(token: str, request: Request = None):
         success=True,
         login_url=f"{settings.FRONTEND_URL}/login?role=public&verified=1&email={email_norm}",
     ))
+
+
+class CitizenProfileUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    street: Optional[str] = None
+    village: Optional[str] = None
+    state: Optional[str] = None
+    district: Optional[str] = None
+    city: Optional[str] = None
+    ward: Optional[str] = None
+
+
+class UserSettingsUpdate(BaseModel):
+    theme: Optional[str] = Field(default="light")
+    email_notifications: Optional[bool] = None
+    sms_notifications: Optional[bool] = None
+
+
+@router.put("/profile/{firebase_uid}")
+async def update_citizen_profile(
+    firebase_uid: str,
+    body: CitizenProfileUpdate,
+):
+    """Safely update allowed profile fields for a public citizen using $set."""
+    db = await get_database()
+    user = await db.users.find_one({"firebase_uid": firebase_uid})
+    if not user:
+        raise HTTPException(status_code=404, detail="User account not found.")
+
+    updates = {}
+    if body.name and body.name.strip():
+        updates["name"] = body.name.strip()
+    if body.phone is not None:
+        p = body.phone.strip()
+        if p and not p.replace("+", "").replace("-", "").isdigit():
+            raise HTTPException(status_code=400, detail="Invalid phone number format.")
+        updates["phone"] = p
+    for field in ["address", "street", "village", "state", "district", "city", "ward"]:
+        val = getattr(body, field, None)
+        if val is not None:
+            updates[field] = str(val).strip()
+
+    if not updates:
+        return {"message": "No changes submitted", "user": _public_profile(user)}
+
+    updates["updated_at"] = datetime.utcnow()
+    await db.users.update_one({"firebase_uid": firebase_uid}, {"$set": updates})
+    updated = await db.users.find_one({"firebase_uid": firebase_uid})
+    return {"message": "Profile updated successfully.", "user": _public_profile(updated)}
+
+
+@router.get("/settings/{firebase_uid}")
+async def get_citizen_settings(firebase_uid: str):
+    """Retrieve settings for user by firebase_uid."""
+    db = await get_database()
+    user = await db.users.find_one({"firebase_uid": firebase_uid})
+    if not user:
+        user = await db.admins.find_one({"firebase_uid": firebase_uid})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user.get("settings", {"theme": "light", "email_notifications": True, "sms_notifications": False})
+
+
+@router.put("/settings/{firebase_uid}")
+async def update_citizen_settings(
+    firebase_uid: str,
+    body: UserSettingsUpdate,
+):
+    """Update settings (theme, notifications) for a citizen or admin account."""
+    db = await get_database()
+    target_coll = db.users
+    user = await target_coll.find_one({"firebase_uid": firebase_uid})
+    if not user:
+        target_coll = db.admins
+        user = await target_coll.find_one({"firebase_uid": firebase_uid})
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User account not found.")
+
+    theme = body.theme if body.theme in ["light", "dark"] else "light"
+    settings_dict = user.get("settings") or {}
+    settings_dict["theme"] = theme
+    if body.email_notifications is not None:
+        settings_dict["email_notifications"] = body.email_notifications
+    if body.sms_notifications is not None:
+        settings_dict["sms_notifications"] = body.sms_notifications
+
+    await target_coll.update_one(
+        {"firebase_uid": firebase_uid},
+        {"$set": {"settings": settings_dict, "updated_at": datetime.utcnow()}},
+    )
+    return {"message": "Settings updated successfully.", "settings": settings_dict}
 
 
 @router.get("/{firebase_uid}")

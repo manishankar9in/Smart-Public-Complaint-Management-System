@@ -336,6 +336,45 @@
     @apply rounded-3xl border border-green-200 bg-green-50/40;
   }
 
+  /* Dark mode overrides for dashboard applications */
+  .dark .dashboard-app,
+  .dark .dashboard-app aside,
+  .dark .dashboard-app header,
+  .dark .dashboard-app main,
+  .dark .dashboard-app .page-shell {
+    background-color: #0f172a !important;
+    color: #f8fafc !important;
+    border-color: #334155 !important;
+  }
+
+  .dark .dashboard-app .surface-card,
+  .dark .dashboard-app .glass-card,
+  .dark .dashboard-app .dashboard-card {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #f8fafc !important;
+  }
+
+  .dark .dashboard-app .input-field {
+    background-color: #1e293b !important;
+    border-color: #475569 !important;
+    color: #f8fafc !important;
+  }
+
+  .dark .dashboard-app h1,
+  .dark .dashboard-app h2,
+  .dark .dashboard-app h3,
+  .dark .dashboard-app h4,
+  .dark .dashboard-app .section-title {
+    color: #f8fafc !important;
+  }
+
+  .dark .dashboard-app .btn-secondary {
+    background-color: #334155 !important;
+    color: #f8fafc !important;
+    border-color: #475569 !important;
+  }
+
   .page-container {
     @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
   }

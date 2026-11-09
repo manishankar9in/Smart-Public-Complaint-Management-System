@@ -244,6 +244,9 @@ async def init_collections():
         "feedback",
         "notifications",
         "email_logs",
+        "departments",
+        "locations",
+        "website_issues",
     ]
 
     try:
@@ -262,6 +265,8 @@ async def init_collections():
         await sync_all_worker_solved_counts()
         await ensure_worker_fields_migrated()
         await ensure_bootstrap_admin()
+        from .data_seed import ensure_seed_data
+        await ensure_seed_data(db_manager.db)
         print("Initialization complete.")
     except Exception as e:
         print(f"Error during collection initialization: {e}")

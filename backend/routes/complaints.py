@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException, Request
+from typing import Optional, List, Dict, Any
 from database.db import get_database
 from database.mongo_json import mongo_to_jsonable
 from models.complaint import ComplaintCreate, ComplaintResponse
@@ -243,6 +244,13 @@ async def create_complaint(complaint: ComplaintCreate, request: Request):
         sanitized_village = sanitize_string(complaint.village or "", max_length=200)
         sanitized_city = sanitize_string(complaint.city or "", max_length=100)
         sanitized_state = sanitize_string(complaint.state or "", max_length=100)
+        sanitized_title = sanitize_string(complaint.title or "", max_length=150)
+        sanitized_complaint_type = sanitize_string(complaint.complaint_type or "", max_length=100)
+        sanitized_custom_type = sanitize_string(complaint.custom_complaint_type or "", max_length=150)
+        sanitized_district = sanitize_string(complaint.district or complaint.city or "", max_length=100)
+        sanitized_locality = sanitize_string(complaint.locality or complaint.village or "", max_length=150)
+        sanitized_town = sanitize_string(complaint.town or "", max_length=100)
+        sanitized_additional_info = sanitize_string(complaint.additional_info or "", max_length=500)
         
         if not sanitized_description:
             raise HTTPException(
@@ -256,10 +264,17 @@ async def create_complaint(complaint: ComplaintCreate, request: Request):
         complaint_dict = complaint.dict()
         
         # Apply sanitized values
+        complaint_dict["title"] = sanitized_title or sanitized_complaint_type or complaint.category
+        complaint_dict["complaint_type"] = sanitized_complaint_type
+        complaint_dict["custom_complaint_type"] = sanitized_custom_type
+        complaint_dict["district"] = sanitized_district
+        complaint_dict["locality"] = sanitized_locality
+        complaint_dict["town"] = sanitized_town
+        complaint_dict["additional_info"] = sanitized_additional_info
         complaint_dict["description"] = sanitized_description
         complaint_dict["address"] = sanitized_address
-        complaint_dict["village"] = sanitized_village
-        complaint_dict["city"] = sanitized_city
+        complaint_dict["village"] = sanitized_village or sanitized_locality
+        complaint_dict["city"] = sanitized_district or sanitized_city
         complaint_dict["state"] = sanitized_state
 
         # Advanced duplicate complaint detection
@@ -289,11 +304,13 @@ async def create_complaint(complaint: ComplaintCreate, request: Request):
             )
     
         # AI Priority Scoring (Automated on Submission)
-        # Pass custom_department so correct operational department is resolved
+        # Pass custom_department, complaint_type, and title so correct priority is resolved
         priority = calculate_priority_score(
             complaint.category,
             complaint.description,
-            custom_department=getattr(complaint, "custom_department", None)
+            custom_department=getattr(complaint, "custom_department", None),
+            complaint_type=getattr(complaint, "complaint_type", None),
+            title=getattr(complaint, "title", None),
         )
         
         # Existing dashboard compatibility status + new workflow state
@@ -442,8 +459,82 @@ async def n8n_callback(payload: dict):
 @router.get("/status/{uid}")
 async def get_user_complaints(uid: str):
     db = await get_database()
-    cursor = db.complaints.find({"firebase_uid": uid})
-    complaints = await cursor.to_list(length=100)
+    cursor = db.complaints.find({"firebase_uid": uid}).sort("created_at", -1)
+    complaints = await cursor.to_list(length=200)
+    return [mongo_to_jsonable(c) for c in complaints]
+
+
+@router.get("/my")
+async def get_my_complaints(
+    uid: str,
+    status: Optional[str] = None,
+    category: Optional[str] = None,
+    priority: Optional[str] = None,
+    state: Optional[str] = None,
+    district: Optional[str] = None,
+    query: Optional[str] = None,
+):
+    """Retrieve filtered list of complaints for a specific citizen."""
+    db = await get_database()
+    filter_dict = {"firebase_uid": uid}
+
+    if status and status.upper() != "ALL":
+        filter_dict["status"] = status.upper()
+    if category and category.lower() != "all":
+        filter_dict["category"] = {"$regex": f"^{category.strip()}$", "$options": "i"}
+    if priority and priority.lower() != "all":
+        filter_dict["priority_level"] = {"$regex": f"^{priority.strip()}$", "$options": "i"}
+    if state and state.lower() != "all":
+        filter_dict["state"] = {"$regex": f"^{state.strip()}$", "$options": "i"}
+    if district and district.lower() != "all":
+        filter_dict["$or"] = [
+            {"district": {"$regex": f"^{district.strip()}$", "$options": "i"}},
+            {"city": {"$regex": f"^{district.strip()}$", "$options": "i"}},
+        ]
+
+    if query and query.strip():
+        q = query.strip()
+        search_or = [
+            {"description": {"$regex": q, "$options": "i"}},
+            {"title": {"$regex": q, "$options": "i"}},
+            {"category": {"$regex": q, "$options": "i"}},
+            {"complaint_type": {"$regex": q, "$options": "i"}},
+            {"address": {"$regex": q, "$options": "i"}},
+        ]
+        if ObjectId.is_valid(q):
+            search_or.append({"_id": ObjectId(q)})
+        if "$or" in filter_dict:
+            filter_dict = {"$and": [filter_dict, {"$or": search_or}]}
+        else:
+            filter_dict["$or"] = search_or
+
+    cursor = db.complaints.find(filter_dict).sort("created_at", -1)
+    complaints = await cursor.to_list(length=200)
+    return [mongo_to_jsonable(c) for c in complaints]
+
+
+@router.get("/processing")
+async def get_processing_complaints(uid: Optional[str] = None):
+    """Retrieve all complaints that are actively being processed."""
+    db = await get_database()
+    proc_statuses = ["PENDING_ADMIN_VERIFY", "VERIFIED", "ASSIGNED_TO_WORKER", "IN_PROGRESS", "WORKER_COMPLETED", "REOPENED", "SUBMITTED"]
+    filter_dict = {"status": {"$in": proc_statuses}}
+    if uid:
+        filter_dict["firebase_uid"] = uid
+    cursor = db.complaints.find(filter_dict).sort("created_at", -1)
+    complaints = await cursor.to_list(length=200)
+    return [mongo_to_jsonable(c) for c in complaints]
+
+
+@router.get("/completed")
+async def get_completed_complaints(uid: Optional[str] = None):
+    """Retrieve all resolved or completed complaints."""
+    db = await get_database()
+    filter_dict = {"status": "RESOLVED"}
+    if uid:
+        filter_dict["firebase_uid"] = uid
+    cursor = db.complaints.find(filter_dict).sort("created_at", -1)
+    complaints = await cursor.to_list(length=200)
     return [mongo_to_jsonable(c) for c in complaints]
 
 @router.get("/public/stats")

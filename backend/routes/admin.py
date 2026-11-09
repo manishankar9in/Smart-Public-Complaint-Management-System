@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional, List, Dict, Any
 from database.db import get_database
 from database.mongo_json import mongo_to_jsonable
 from bson import ObjectId
@@ -542,6 +543,42 @@ async def update_worker_admin(worker_id: str, payload: dict):
         raise HTTPException(status_code=404, detail="Worker not found")
 
     return {"message": "Worker profile updated successfully", "updated_fields": list(update_doc.keys())}
+
+
+@router.get("/users")
+async def get_all_users_admin(
+    search: Optional[str] = None,
+    state: Optional[str] = None,
+    district: Optional[str] = None,
+):
+    """Admin endpoint to list all registered citizen users with search and filter."""
+    db = await get_database()
+    query = {}
+    if state and state.lower() != "all":
+        query["state"] = {"$regex": f"^{state.strip()}$", "$options": "i"}
+    if district and district.lower() != "all":
+        query["$or"] = [
+            {"city": {"$regex": f"^{district.strip()}$", "$options": "i"}},
+            {"district": {"$regex": f"^{district.strip()}$", "$options": "i"}},
+        ]
+    if search and search.strip():
+        s = search.strip()
+        search_or = [
+            {"name": {"$regex": s, "$options": "i"}},
+            {"email": {"$regex": s, "$options": "i"}},
+            {"phone": {"$regex": s, "$options": "i"}},
+        ]
+        if "$or" in query:
+            query = {"$and": [query, {"$or": search_or}]}
+        else:
+            query["$or"] = search_or
+
+    users_cursor = db.users.find(query).sort("created_at", -1)
+    users = await users_cursor.to_list(length=300)
+    for u in users:
+        uid = u.get("firebase_uid") or str(u.get("_id"))
+        u["complaints_count"] = await db.complaints.count_documents({"firebase_uid": uid})
+    return [mongo_to_jsonable(u) for u in users]
 
 @router.get("/analytics")
 async def analytics():
