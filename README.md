@@ -2,12 +2,12 @@
 
 ### AI-Based Public Complaint Priority and Response System
 
-An intelligent full-stack platform designed to simplify public grievance management by connecting citizens, field workers, and administrators through a centralized complaint registration, prioritization, assignment, and resolution workflow.
+An intelligent full-stack web application designed to simplify public grievance management by connecting citizens, field workers, and administrators through a centralized complaint registration, prioritization, assignment, and resolution workflow.
 
-The system uses AI-based priority scoring, location-aware worker routing, GPS-supported complaint evidence, and automated notifications to improve the transparency and efficiency of public service delivery.
+The platform combines AI-based complaint priority scoring, location-aware worker routing, complaint tracking, and automated notifications to support more efficient and transparent public service delivery.
 
 <p align="center">
-  <a href="https://smartcomplainx.vercel.app/"><strong>🌐 Live Demo</strong></a> |
+  <a href="https://smart-public-complaint-management-s.vercel.app/"><strong>🌐 Live Demo</strong></a> |
   <a href="https://github.com/manishankar9in/Smart-Public-Complaint-Management-System"><strong>💻 GitHub Repository</strong></a>
 </p>
 
@@ -24,67 +24,67 @@ The system uses AI-based priority scoring, location-aware worker routing, GPS-su
 
 ## 🌍 Project Overview
 
-Traditional public complaint systems often face challenges such as delayed responses, manual complaint assignment, limited transparency, and difficulty tracking resolution progress.
+Traditional public complaint management systems can face challenges such as delayed responses, manual complaint assignment, limited transparency, and difficulty tracking resolution progress.
 
-The Smart Public Complaint Management System addresses these challenges through a centralized digital platform.
+The **Smart Public Complaint Management System** addresses these challenges through a centralized digital platform.
 
-Citizens can register complaints with descriptions, categories, and location-based evidence. The system evaluates complaint priority using an AI-based scoring engine. Administrators can verify complaints and assign suitable field workers based on department and location. Workers can update progress and submit resolution evidence.
+Citizens can register complaints by providing descriptions, categories, and relevant location information. The system evaluates complaint priority using a scoring engine. Administrators can review complaints and assign suitable field workers based on department and location. Workers can update complaint progress and submit resolution evidence.
 
-The platform provides a structured workflow that helps improve accountability, complaint tracking, and public service response.
+The platform provides a structured workflow that supports accountability, complaint tracking, and improved coordination between citizens, workers, and administrators.
 
 ## ✨ Key Features
 
 ### 👤 1. Citizen Portal
+
 - Citizen registration and login.
 - Email verification and password recovery.
 - Submit public complaints with descriptions and categories.
-- Select department and complaint type.
-- Capture complaint photographs with GPS location.
+- Select relevant departments and complaint types.
+- Upload complaint photographs and location information.
 - Track complaint status and progress.
 - Receive notifications and email updates.
 - Submit feedback about complaint resolution.
 
 ### 🤖 2. AI-Based Complaint Priority Scoring
-- Automatically evaluate complaints during submission.
-- Analyze complaint category, description, and keywords.
-- Evaluate severity, urgency, public impact, and delay risk.
-- Calculate a priority score.
-- Categorize complaints into Critical, High, Medium, and Low priority levels.
-- Identify the relevant operational department.
 
-**Priority scoring formula:**
-
-`Priority Score = (Severity × 0.4) + (Urgency × 0.3) + (Impact × 0.2) + (Delay Risk × 0.1)`
-
-The scoring engine uses category-based weights and keyword patterns to evaluate complaint urgency and risk.
+- Evaluate complaints during the submission process.
+- Analyze complaint categories, descriptions, and keywords.
+- Assess complaint severity and urgency.
+- Generate priority scores for complaint handling.
+- Support priority-based complaint management.
+- Help administrators identify complaints that need attention.
 
 ### 🛠️ 3. Field Worker Management
+
 - Worker registration and authentication.
-- Worker dashboard for assigned complaints.
-- View complaint details and location information.
+- Dedicated worker dashboard.
+- View assigned complaints and their details.
 - Receive assignment notifications.
 - Update complaint processing status.
-- Submit completion updates and photographic evidence.
+- Submit completion updates and supporting evidence.
 - Manage worker profile information.
 
 ### 🏢 4. Administrator Dashboard
+
 - Centralized complaint management.
-- Verify newly submitted complaints.
-- Review AI-generated priority levels.
+- Review and verify submitted complaints.
+- View complaint priority levels.
 - Assign complaints to suitable field workers.
 - Filter complaints by department and location.
 - Monitor ongoing and completed complaints.
 - Manage workers and public complaints.
 - View complaint analytics and statistics.
 
-### 📍 5. GPS and Location Integration
-- Capture complaint location using GPS.
-- Record latitude and longitude.
+### 📍 5. GPS and Location Support
+
+- Capture complaint location information.
+- Store latitude and longitude where available.
 - Support location-based complaint evidence.
-- Display complaint locations using Google Maps.
-- Support location-based worker assignment.
+- Assist with location-aware worker assignment.
+- Organize complaints using geographical information.
 
 ### 🔔 6. Notification and Email System
+
 - Complaint submission notifications.
 - Worker assignment notifications.
 - Complaint status update notifications.
@@ -93,54 +93,58 @@ The scoring engine uses category-based weights and keyword patterns to evaluate 
 - In-app notification management.
 
 ### 📊 7. Complaint Tracking and Analytics
+
 - Track complaints through different workflow stages.
 - View pending, processing, and completed complaints.
 - Monitor complaint priority levels.
-- Access public complaint statistics.
+- Access complaint statistics.
 - Maintain complaint resolution records.
+- Support administrative monitoring and reporting.
 
 ### 🗂️ 8. Department and Location Management
+
 - Department-based complaint categorization.
-- Comprehensive department and complaint-type catalog.
-- State and district selection across India.
+- Complaint-type management.
+- State and district selection.
 - Support for custom departments and other complaint types.
+- Organize complaints based on department and location.
 
 ---
 
 ## 🔄 Complaint Processing Workflow
 
 ```text
-Citizen Registers / Logs In
-          |
-          ▼
-   Submit Public Complaint
-          |
-          ▼
-  Add Description and Evidence
-          |
-          ▼
-   AI Priority Evaluation
-          |
-          ▼
-   Admin Complaint Verification
-          |
-          ▼
-   Assign Suitable Field Worker
-          |
-          ▼
-    Worker Processes Complaint
-          |
-          ▼
- Worker Uploads Resolution Proof
-          |
-          ▼
-    Admin Reviews Resolution
-          |
-          ▼
-     Complaint Resolved
-          |
-          ▼
-   Citizen Receives Notification
+       Citizen Registers / Logs In
+                  |
+                  ▼
+         Submit Public Complaint
+                  |
+                  ▼
+       Add Description and Evidence
+                  |
+                  ▼
+         AI Priority Evaluation
+                  |
+                  ▼
+       Admin Reviews Complaint
+                  |
+                  ▼
+       Assign Suitable Field Worker
+                  |
+                  ▼
+         Worker Processes Complaint
+                  |
+                  ▼
+       Worker Submits Resolution Update
+                  |
+                  ▼
+         Admin Reviews Resolution
+                  |
+                  ▼
+             Complaint Resolved
+                  |
+                  ▼
+         Citizen Receives Update
 ```
 
 ---
@@ -151,7 +155,7 @@ Citizen Registers / Logs In
 |---|---|
 | React.js | Frontend development |
 | JavaScript | Application logic |
-| Vite | Frontend development server and build tool |
+| Vite | Frontend development and build tool |
 | Tailwind CSS | Responsive UI styling |
 | Python | Backend development |
 | FastAPI | REST API development |
@@ -159,7 +163,6 @@ Citizen Registers / Logs In
 | Motor | Asynchronous MongoDB operations |
 | Firebase Authentication | User authentication |
 | JWT | Token-based authentication |
-| Google Maps API | Maps and location integration |
 | Brevo | Email notifications and verification |
 | n8n | Optional workflow automation integration |
 | Vercel | Application deployment |
@@ -175,12 +178,15 @@ Smart-Public-Complaint-Management-System/
 ├── backend/
 │   ├── api/
 │   │   └── index.py
+│   │
 │   ├── database/
 │   │   ├── db.py
 │   │   ├── db_init.py
 │   │   └── data_seed.py
+│   │
 │   ├── models/
 │   │   └── complaint.py
+│   │
 │   ├── routes/
 │   │   ├── admin.py
 │   │   ├── analytics.py
@@ -190,13 +196,16 @@ Smart-Public-Complaint-Management-System/
 │   │   ├── notifications.py
 │   │   ├── workers.py
 │   │   └── worker_auth.py
+│   │
 │   ├── scoring_engine/
 │   │   └── ai_priority.py
+│   │
 │   ├── services/
 │   │   ├── category_mapping.py
 │   │   ├── email_service.py
 │   │   ├── notifications.py
 │   │   └── worker_routing.py
+│   │
 │   ├── utils/
 │   ├── config.py
 │   ├── main.py
@@ -214,6 +223,7 @@ Smart-Public-Complaint-Management-System/
 │   │   ├── services/
 │   │   ├── styles/
 │   │   └── utils/
+│   │
 │   ├── index.html
 │   ├── package.json
 │   └── vite.config.js
@@ -234,7 +244,6 @@ Follow these steps to run the project locally.
 - Python 3.10 or later
 - MongoDB Atlas account
 - Firebase project
-- Google Maps API key (for map functionality)
 - Brevo account (for email functionality)
 
 ### 1. Clone the Repository
@@ -251,28 +260,26 @@ cd Smart-Public-Complaint-Management-System
 
 ### 3. Configure the Backend
 
-Open the backend directory:
+Navigate to the backend directory:
 
 ```bash
 cd backend
 ```
 
-Create a `.env` file inside the backend directory.
-
-Configure the required settings:
+Create a `.env` file inside the backend directory and configure your environment variables:
 
 ```env
-# Database
+# Database Configuration
 MONGODB_URL=your_mongodb_connection_string
 DATABASE_NAME=smart_public
 
-# Authentication
+# Authentication Configuration
 FIREBASE_PROJECT_ID=your_firebase_project_id
 JWT_SECRET=your_secure_random_secret
 JWT_ALGORITHM=HS256
 JWT_EXPIRE_MINUTES=10080
 
-# Frontend URL
+# Frontend Configuration
 FRONTEND_URL=http://localhost:5173
 
 # Email Configuration
@@ -280,11 +287,11 @@ BREVO_API_KEY=your_brevo_api_key
 SMTP_FROM_EMAIL=your_verified_sender_email
 SMTP_FROM_NAME=Smart Public Complaint System
 
-# Optional Automation
+# Optional Workflow Integration
 N8N_WEBHOOK_URL=
 ```
 
-Install Python dependencies:
+Install backend dependencies:
 
 ```bash
 pip install -r requirements.txt
@@ -296,7 +303,7 @@ Start the backend server:
 uvicorn main:app --reload --port 8000
 ```
 
-Backend API:
+Backend URL:
 
 ```text
 http://localhost:8000
@@ -316,7 +323,7 @@ Open another terminal and navigate to the frontend directory:
 cd frontend
 ```
 
-Install dependencies:
+Install frontend dependencies:
 
 ```bash
 npm install
@@ -324,7 +331,7 @@ npm install
 
 Configure Firebase using your Firebase project credentials in the frontend Firebase configuration.
 
-Configure the frontend API base URL according to the API configuration in the project.
+Set the backend API base URL according to the frontend API configuration.
 
 ### 5. Start the Frontend
 
@@ -332,7 +339,7 @@ Configure the frontend API base URL according to the API configuration in the pr
 npm run dev
 ```
 
-Open the application:
+Open the application in your browser:
 
 ```text
 http://localhost:5173
@@ -344,18 +351,19 @@ http://localhost:5173
 
 - Keep database connection strings and API keys private.
 - Never commit `.env` files or Firebase service credentials.
-- Use a strong, randomly generated JWT secret in production.
+- Use a strong, randomly generated JWT secret.
 - Configure Firebase Authentication and authorized domains.
-- Configure the correct frontend URL for email verification links.
-- Restrict database access through appropriate MongoDB Atlas network rules.
+- Configure the correct frontend URL for email verification.
+- Apply appropriate MongoDB Atlas network access restrictions.
+- Store production secrets using deployment environment variables.
 
 ---
 
 ## 🚀 Deployment
 
-The application uses Vercel deployment configurations for the frontend and Python backend.
+The project uses Vercel deployment configurations.
 
-Deployment involves:
+General deployment steps:
 
 1. Push the project to GitHub.
 2. Deploy the frontend using the `frontend` directory.
@@ -363,8 +371,14 @@ Deployment involves:
 4. Configure the required environment variables in the deployment platform.
 5. Connect the backend to MongoDB Atlas.
 6. Configure Firebase authorized domains.
-7. Update frontend API configuration to point to the deployed backend.
-8. Test complaint registration, authentication, assignment, notifications, and resolution workflows.
+7. Set the frontend API configuration to use the deployed backend URL.
+8. Test authentication, complaint registration, worker assignment, notifications, and complaint resolution.
+
+### Live Application
+
+🌐 **Demo:** https://smart-public-complaint-management-s.vercel.app/
+
+💻 **Source Code:** https://github.com/manishankar9in/Smart-Public-Complaint-Management-System
 
 ---
 
@@ -401,7 +415,7 @@ Computer Science Engineering (AI & ML)
 
 - GitHub: [@manishankar9in](https://github.com/manishankar9in)
 - Project Repository: [Smart Public Complaint Management System](https://github.com/manishankar9in/Smart-Public-Complaint-Management-System)
-- Live Application: [Smart Public Complaint System](https://smartcomplainx.vercel.app/)
+- Live Application: [Smart Public Complaint System](https://smart-public-complaint-management-s.vercel.app/)
 
 ---
 
